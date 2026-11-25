@@ -7,11 +7,13 @@ namespace EasyManufacture.Infrastructure.XingheAIMO;
 /// <summary>星河模具 SOAP 客户端（仅 WApiGetMouldInfo，替代旧 Web References）。</summary>
 public sealed class XingheMouldClient
 {
+    private const string DefaultServiceUrl = "http://192.168.1.250:85/MouldService.asmx";
     private readonly string _serviceUrl;
 
     public XingheMouldClient()
     {
-        _serviceUrl = "http://192.168.1.250:85/MouldService.asmx";
+        var configured = AppInfo.MouldServiceUrl?.Trim();
+        _serviceUrl = string.IsNullOrEmpty(configured) ? DefaultServiceUrl : configured;
     }
 
     public string WApiGetMouldInfo(string strSearchParam)

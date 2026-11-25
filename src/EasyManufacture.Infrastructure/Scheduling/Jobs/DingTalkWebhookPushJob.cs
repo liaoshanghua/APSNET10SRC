@@ -12,7 +12,7 @@ using System.Text;
 namespace EasyManufacture.Infrastructure.Scheduling.Jobs;
 
 /// <summary>
-/// 钉钉群机器人推送：按 PushTime 推送，用 LastPushHour 防同槽重复。
+/// 钉钉群机器人推送：按 PushTime 推送，用 LastPushHour 防「当天」同槽重复（跨日自动失效，等效 0 点清空）。
 /// PushTime 支持半小时槽（10 / 10.5）与时刻点（10.33=10:33）。
 /// 不使用 PushTimes / RemainPushTimes。
 /// 配置：WebhookType='钉钉机器人'；Info+Keys；可选 Secret 加签。
@@ -34,6 +34,9 @@ public sealed class DingTalkWebhookPushJob
         string msg = "钉钉机器人消息推送开始";
         try
         {
+            // 跨日：IsPushed=0、LastPushHour=NULL（ModifyedOn 为昨天及更早）
+            ResetCrossDayPushFlags("钉钉机器人");
+
             DataTable dtWebhooks = SqlHelper.ExecuteDataTable(
                 @"SELECT * FROM V_Dev_Webhook WHERE Status = 1 AND WebhookType = N'钉钉机器人' Order by PushSort");
             if (dtWebhooks.Rows.Count == 0)
@@ -51,7 +54,7 @@ public sealed class DingTalkWebhookPushJob
                 if (string.IsNullOrEmpty(pushType))
                     pushType = "卡片";
                 int id = Convert.ToInt32(configRow["ID"]);
-                double lastPushSlot = configRow["LastPushHour"] != DBNull.Value ? Convert.ToDouble(configRow["LastPushHour"]) : -1;
+                double lastPushSlot = GetEffectiveLastPushSlot(configRow, now);
                 string secret = configRow.Table.Columns.Contains("Secret")
                     ? configRow["Secret"]?.ToString()
                     : null;
@@ -131,12 +134,14 @@ public sealed class DingTalkWebhookPushJob
 
                 string slotLiteral = currentSlot.ToString(CultureInfo.InvariantCulture);
                 int affectRows = SqlHelper.ExecuteNonQuery($@"
-                            UPDATE Dev_Webhook
-                            SET LastPushHour = {slotLiteral},
-                                ModifyedOn = Getdate()
-                            WHERE ID = {id}
-                              AND (LastPushHour IS NULL OR ABS(LastPushHour - {slotLiteral}) >= 0.01)
-                        ");
+UPDATE dbo.Dev_Webhook
+SET LastPushHour = {slotLiteral}, ModifyedOn = GETDATE()
+WHERE ID = {id}
+  AND (
+    LastPushHour IS NULL
+    OR ABS(LastPushHour - {slotLiteral}) >= 0.01
+    OR CAST(ModifyedOn AS DATE) < CAST(GETDATE() AS DATE)
+  )");
                 if (affectRows == 0)
                     continue;
 
@@ -267,6 +272,35 @@ public sealed class DingTalkWebhookPushJob
 
         _ = pushType;
         return markdownContent.ToString();
+    }
+
+    /// <summary>
+    /// LastPushHour 只防当天同槽；ModifyedOn 已跨日则视为已在 0 点清空（返回 -1）。
+    /// </summary>
+    private static double GetEffectiveLastPushSlot(DataRow configRow, DateTime now)
+    {
+        if (configRow["LastPushHour"] == DBNull.Value)
+            return -1;
+        if (configRow.Table.Columns.Contains("ModifyedOn")
+            && configRow["ModifyedOn"] != DBNull.Value
+            && Convert.ToDateTime(configRow["ModifyedOn"]).Date < now.Date)
+        {
+            return -1;
+        }
+        return Convert.ToDouble(configRow["LastPushHour"]);
+    }
+
+    /// <summary>跨日：IsPushed=0、LastPushHour=NULL（ModifyedOn 为昨天及更早）。</summary>
+    private static void ResetCrossDayPushFlags(string webhookType)
+    {
+        SqlHelper.ExecuteNonQuery($@"
+UPDATE dbo.Dev_Webhook
+SET IsPushed = 0, LastPushHour = NULL
+WHERE Status = 1
+  AND WebhookType = N'{webhookType.Replace("'", "''")}'
+  AND ModifyedOn IS NOT NULL
+  AND CAST(ModifyedOn AS DATE) < CAST(GETDATE() AS DATE)
+  AND (ISNULL(IsPushed, 0) = 1 OR LastPushHour IS NOT NULL)");
     }
 
     /// <summary>

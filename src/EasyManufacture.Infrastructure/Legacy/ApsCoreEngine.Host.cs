@@ -69,7 +69,13 @@ public partial class ApsCoreEngine
     protected int dicID;
     protected readonly SystemLog systemLog = new();
 
-    List<int> lstDayList { get; } = [5585, 6734, 7946, 7945, 7955, 7954, 7957, 7956, 9016, 9020, 9025, 10115];
+    List<int> lstDayList { get; } =
+    [
+        5585, 6734, 7946, 7945, 7955, 7954, 7957, 7956, 9016, 9020, 9025, 10115,
+        // 滚动计划工艺视图
+        28757, 28758, 28759, 28760, 28761, 28762, 28763, 28764, 28765, 28766, 28767, 28768,
+        28769, 28770, 28771, 28772, 28773, 28774, 28775, 28795, 28796, 28797, 28798
+    ];
 
     private static V_Dev_Account? MapAccount(Domain.Models.DevAccount? account)
     {

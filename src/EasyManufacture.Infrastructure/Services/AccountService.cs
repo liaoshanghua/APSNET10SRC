@@ -3,8 +3,10 @@ using Dapper;
 using EasyManufacture.Application.Abstractions;
 using EasyManufacture.Application.Security;
 using EasyManufacture.Domain.Models;
+using EasyManufacture.Domain.Options;
 using EasyManufacture.Infrastructure.Data;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Options;
 
 namespace EasyManufacture.Infrastructure.Services;
 
@@ -16,30 +18,83 @@ namespace EasyManufacture.Infrastructure.Services;
 public sealed class AccountService : IAccountService
 {
     private readonly ISqlConnectionFactory _factory;
+    private readonly AccountSecurityOptions _security;
 
-    /// <summary>
-    /// <c>V_Dev_Account</c> 视图实际列（勿选 CenterID/GroupID，二者由存储过程计算）。
-    /// 参见旧实体 <c>EasyManufacture.Entitys\V_Dev_Account.cs</c>（EF 生成，无 Center/Group 列）。
-    /// </summary>
     private const string AccountSelectColumns =
         "Account, Name, Pwd, Status, OrganizeID, WorkFlowInstanceID, Extend1, Extend2, Extend3";
 
-    public AccountService(ISqlConnectionFactory factory) => _factory = factory;
+    public AccountService(ISqlConnectionFactory factory, IOptions<AccountSecurityOptions> security)
+    {
+        _factory = factory;
+        _security = security.Value;
+        AesPasswordHelper.Configure(_security);
+    }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// 支持明文或 MD5 密码；<paramref name="isAutoLogin"/> 为 true 时仅校验账号存在（旧站账号以 <c>.</c> 结尾等场景）。
-    /// 若库中密码为 MD5 且本次为明文登录，会回写明文到 <c>Dev_Account.Pwd</c>（与旧 <c>IsMD5</c> 逻辑一致）。
-    /// </remarks>
     public async Task<DevAccount?> CheckAccountAsync(string account, string pwd, bool isAutoLogin = false, CancellationToken cancellationToken = default)
     {
         account = account.Trim().TrimEnd('.');
         pwd = pwd.Trim();
-        var md5Pwd = Md5Helper.Encrypt(pwd);
+        AesPasswordHelper.Configure(_security);
 
         await using var conn = _factory.CreateConnection();
         await conn.OpenAsync(cancellationToken);
 
+        // 未配置 AES：保持旧逻辑（SQL 明文/MD5 匹配；MD5 登录后写回明文）
+        if (!_security.IsConfigured)
+            return await CheckAccountLegacyAsync(conn, account, pwd, isAutoLogin, cancellationToken);
+
+        var sql = $@"
+SELECT TOP 1 {AccountSelectColumns}
+FROM V_Dev_Account WITH (NOLOCK)
+WHERE (Account = @account OR Name = @account)
+  AND Status = 1";
+
+        var user = await conn.QueryFirstOrDefaultAsync<DevAccount>(
+            new CommandDefinition(sql, new { account }, cancellationToken: cancellationToken));
+
+        if (user == null && isAutoLogin)
+        {
+            user = await conn.QueryFirstOrDefaultAsync<DevAccount>(
+                new CommandDefinition(
+                    $"SELECT TOP 1 {AccountSelectColumns} FROM V_Dev_Account WITH (NOLOCK) WHERE Account = @account",
+                    new { account },
+                    cancellationToken: cancellationToken));
+        }
+
+        if (user == null)
+            return null;
+
+        if (!isAutoLogin)
+        {
+            if (!AesPasswordHelper.Verify(user.Pwd, pwd, _security))
+                return null;
+
+            if (AesPasswordHelper.ShouldUpgradeToAes(user.Pwd, pwd, _security))
+            {
+                var cipher = AesPasswordHelper.Encrypt(pwd, _security);
+                await conn.ExecuteAsync(
+                    new CommandDefinition(
+                        "UPDATE Dev_Account SET Pwd = @cipher, ModifyedOn = GETDATE() WHERE Account = @account",
+                        new { cipher, account = user.Account },
+                        cancellationToken: cancellationToken));
+                user.Pwd = cipher;
+            }
+        }
+
+        await FillOrganizeIdsAsync(conn, user, cancellationToken);
+        return user;
+    }
+
+    /// <summary>未启用 AccountSecurity 时的原登录逻辑。</summary>
+    private static async Task<DevAccount?> CheckAccountLegacyAsync(
+        SqlConnection conn,
+        string account,
+        string pwd,
+        bool isAutoLogin,
+        CancellationToken cancellationToken)
+    {
+        var md5Pwd = Md5Helper.Encrypt(pwd);
         var sql = $@"
 SELECT TOP 1 {AccountSelectColumns}
 FROM V_Dev_Account WITH (NOLOCK)
@@ -50,7 +105,6 @@ WHERE (Account = @account OR Name = @account)
         var user = await conn.QueryFirstOrDefaultAsync<DevAccount>(
             new CommandDefinition(sql, new { account, pwd, md5Pwd }, cancellationToken: cancellationToken));
 
-        // 免密/自动登录：与旧 CheckDev_Account(isAutoLogin) 一致，仅按 Account 匹配，不强制 Status=1
         if (user == null && isAutoLogin)
         {
             user = await conn.QueryFirstOrDefaultAsync<DevAccount>(
@@ -60,7 +114,6 @@ WHERE (Account = @account OR Name = @account)
                     cancellationToken: cancellationToken));
         }
 
-        // 历史数据：库中为 MD5 时升级为明文存储
         if (user != null && !string.IsNullOrEmpty(pwd) && Md5Helper.IsMd5Hash(user.Pwd))
         {
             await conn.ExecuteAsync(
@@ -68,6 +121,7 @@ WHERE (Account = @account OR Name = @account)
                     "UPDATE Dev_Account SET Pwd = @pwd, ModifyedOn = GETDATE() WHERE Account = @account",
                     new { pwd, account = user.Account },
                     cancellationToken: cancellationToken));
+            user.Pwd = pwd;
         }
 
         if (user != null)
@@ -77,7 +131,6 @@ WHERE (Account = @account OR Name = @account)
     }
 
     /// <inheritdoc />
-    /// <remarks>用于 token/Cookie 解析后的每次请求，会补算 CenterID/GroupID 供 SQL 占位符替换。</remarks>
     public async Task<DevAccount?> GetByAccountAsync(string account, CancellationToken cancellationToken = default)
     {
         await using var conn = _factory.CreateConnection();
@@ -95,7 +148,6 @@ WHERE (Account = @account OR Name = @account)
     }
 
     /// <inheritdoc />
-    /// <remarks>对应旧 <c>V_Dev_RoleMap</c> 视图（含 RoleName、Email 等）。</remarks>
     public async Task<IReadOnlyList<RoleMapItem>> GetRoleMapsAsync(string account, CancellationToken cancellationToken = default)
     {
         await using var conn = _factory.CreateConnection();
@@ -111,7 +163,6 @@ WHERE Account = @account",
     }
 
     /// <inheritdoc />
-    /// <remarks>对应旧站 <c>V_Dev_ButtonMenuRoleMapRead</c> 查询（含子角色 UNION）。</remarks>
     public async Task<IReadOnlyList<object>> GetButtonMenuRoleMapAsync(string account, CancellationToken cancellationToken = default)
     {
         await using var conn = _factory.CreateConnection();
@@ -133,15 +184,6 @@ ORDER BY ViewSort", new { account }, cancellationToken: cancellationToken));
         return rows.Cast<object>().ToList();
     }
 
-    /// <summary>
-    /// 根据组织 ID 计算分公司/集团 ID（旧 <c>CheckDev_Account</c> 内两次 <c>P_GetOrganizeID</c>）。
-    /// </summary>
-    /// <param name="conn">已打开的连接。</param>
-    /// <param name="user">已含 <see cref="DevAccount.OrganizeID"/> 的账号。</param>
-    /// <remarks>
-    /// organizeTypeID=2：输入 OrganizeID，输出写入 CenterID；<br/>
-    /// organizeTypeID=0：输入上一步的 CenterID，输出写入 GroupID（与旧 ObjectParameter 复用顺序一致）。
-    /// </remarks>
     private static async Task FillOrganizeIdsAsync(SqlConnection conn, DevAccount user, CancellationToken cancellationToken)
     {
         if (user.OrganizeID is not > 0)

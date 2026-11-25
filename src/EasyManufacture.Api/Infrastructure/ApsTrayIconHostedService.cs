@@ -51,7 +51,11 @@ internal sealed class ApsTrayIconHostedService : IHostedService
             homeUrl = $"http://localhost:{port}";
 
         var title = section.GetValue("Title", "APS 排产服务") ?? "APS 排产服务";
-        var hideConsole = section.GetValue("HideConsoleOnStart", true);
+        var keepConsole = string.Equals(
+            Environment.GetEnvironmentVariable("APS_KEEP_CONSOLE"),
+            "1",
+            StringComparison.OrdinalIgnoreCase);
+        var hideConsole = section.GetValue("HideConsoleOnStart", true) && !keepConsole;
         var openBrowserOnClick = section.GetValue("OpenBrowserOnClick", false);
         var logsDir = Path.Combine(AppContext.BaseDirectory, "logs");
 
@@ -174,6 +178,7 @@ internal sealed class ApsTrayIconHostedService : IHostedService
             var menu = new ContextMenuStrip();
             menu.Items.Add("打开管理页", null, (_, _) => OpenUrl(homeUrl));
             menu.Items.Add("显示状态窗口", null, (_, _) => ShowStatusForm());
+            menu.Items.Add("作业告警", null, (_, _) => ApsSqlAgentJobAlertForm.ShowAlertDialog(_statusForm));
             menu.Items.Add("数据库还原 / 清空业务表", null, (_, _) => ApsDatabaseRestoreForm.ShowRestoreDialog(_statusForm));
             menu.Items.Add("显示控制台", null, (_, _) => ApsConsoleWindow.Show());
             menu.Items.Add(new ToolStripSeparator());

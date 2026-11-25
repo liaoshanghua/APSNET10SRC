@@ -275,7 +275,7 @@ namespace EasyManufacture.Infrastructure.Legacy
                         result = DateTime.Now.Year.ToString();
                         break;
                     case "月":
-                        result = new string[2] { string.Format("{0:yyyy-MM}", DateTime.Now.Date.AddDays(0)), string.Format("{0:yyyy-MM-dd}", DateTime.Now.Date.AddDays(30)) };
+                        result = string.Format("{0:yyyy-MM}", DateTime.Now.Date.AddDays(0));
                         break;
                     case "周":
                         GregorianCalendar calendar = new GregorianCalendar();

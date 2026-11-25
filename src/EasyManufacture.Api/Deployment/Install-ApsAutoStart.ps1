@@ -1,7 +1,7 @@
-﻿# 注册 APS 开机自启：
-#   1) APS        — 系统启动 / SYSTEM（先起服务，无托盘）
-#   2) APS-Logon  — 用户登录后（结束旧进程，在当前桌面重启，显示托盘）
-# 用法（管理员）：powershell -ExecutionPolicy Bypass -File .\Install-ApsAutoStart.ps1
+﻿# Register APS auto-start tasks (ASCII-only script for Windows PowerShell 5.1 encoding safety)
+# 1) APS       - ONSTART as SYSTEM
+# 2) APS-Logon - ONLOGON as current user (tray)
+# Admin: powershell -ExecutionPolicy Bypass -File .\Install-ApsAutoStart.ps1
 param(
     [string]$PublishPath = $PSScriptRoot,
     [string]$TaskName = 'APS',
@@ -16,8 +16,8 @@ function Resolve-PublishPath {
     param([string]$Candidate)
     $pathsToTry = @()
     if (-not [string]::IsNullOrWhiteSpace($Candidate)) {
-        $clean = $Candidate.Trim().Trim('"').Trim("'").TrimEnd('\')
-        if ($clean -match '["<>|?*]') { $clean = $clean -replace '["<>|?*]', '' }
+        $clean = $Candidate.Trim().Trim([char]34).Trim([char]39).TrimEnd([char]92).TrimEnd([char]47)
+        if ($clean -match '[<>|?*]') { $clean = $clean -replace '[<>|?*]', '' }
         if ($clean) { $pathsToTry += $clean }
     }
     $pathsToTry += $PSScriptRoot
@@ -63,8 +63,15 @@ function Remove-TaskIfExists {
     }
 }
 
+function Write-TextFile {
+    param([string]$Path, [string]$Content)
+    $enc = New-Object System.Text.UTF8Encoding $false
+    $text = $Content -replace "`r`n", "`n" -replace "`n", "`r`n"
+    [System.IO.File]::WriteAllText($Path, $text, $enc)
+}
+
 if (-not (Test-IsAdmin)) {
-    Write-Host '[错误] 请以管理员身份运行（右键 -> 以管理员身份运行）' -ForegroundColor Red
+    Write-Host '[ERROR] Run as Administrator.' -ForegroundColor Red
     exit 1
 }
 
@@ -72,28 +79,30 @@ try {
     $PublishPath = Resolve-PublishPath $PublishPath
 }
 catch {
-    Write-Host "[错误] $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host ("[ERROR] {0}" -f $_.Exception.Message) -ForegroundColor Red
     exit 1
 }
-$appSettingsPath = Join-Path $PublishPath 'appsettings.json'
 
+$appSettingsPath = Join-Path $PublishPath 'appsettings.json'
 if ($Port -le 0 -and (Test-Path $appSettingsPath)) {
     try {
         $raw = Get-Content $appSettingsPath -Raw -Encoding UTF8
-        # Strip // comments and trailing commas (avoid [}\]] which breaks some PS parsers / corrupted copies)
         $raw = [regex]::Replace($raw, '(?m)^\s*//.*?$', '')
         $raw = [regex]::Replace($raw, ',(\s*\})', '$1')
         $raw = [regex]::Replace($raw, ',(\s*\])', '$1')
         $json = $raw | ConvertFrom-Json
-        if ($json.AutoStart.Port -and [int]$json.AutoStart.Port -gt 0) {
+        if ($json.AutoStart -and $json.AutoStart.Port -and [int]$json.AutoStart.Port -gt 0) {
             $Port = [int]$json.AutoStart.Port
         }
-        elseif ($json.Kestrel.Endpoints.Http.Url -match ':(\d+)\s*$') {
-            $Port = [int]$Matches[1]
+        elseif ($json.Kestrel -and $json.Kestrel.Endpoints -and $json.Kestrel.Endpoints.Http -and $json.Kestrel.Endpoints.Http.Url) {
+            $url = [string]$json.Kestrel.Endpoints.Http.Url
+            if ($url -match ':([0-9]+)\s*$') {
+                $Port = [int]$Matches[1]
+            }
         }
-        if ($json.AutoStart.TaskName) { $TaskName = [string]$json.AutoStart.TaskName }
-        if ($json.AutoStart.LogonTaskName) { $LogonTaskName = [string]$json.AutoStart.LogonTaskName }
-        if ($json.AutoStart.ExeName) { $ExeName = [string]$json.AutoStart.ExeName }
+        if ($json.AutoStart -and $json.AutoStart.TaskName) { $TaskName = [string]$json.AutoStart.TaskName }
+        if ($json.AutoStart -and $json.AutoStart.LogonTaskName) { $LogonTaskName = [string]$json.AutoStart.LogonTaskName }
+        if ($json.AutoStart -and $json.AutoStart.ExeName) { $ExeName = [string]$json.AutoStart.ExeName }
     }
     catch { }
 }
@@ -103,7 +112,7 @@ if ($Port -le 0) { $Port = 9999 }
 $entryExe = "$ExeName.exe"
 $entryDll = "$ExeName.dll"
 if (-not (Test-Path (Join-Path $PublishPath $entryExe)) -and -not (Test-Path (Join-Path $PublishPath $entryDll))) {
-    Write-Host "[错误] 未找到 $entryExe / $entryDll，PublishPath=$PublishPath" -ForegroundColor Red
+    Write-Host ("[ERROR] Missing {0} / {1}. PublishPath={2}" -f $entryExe, $entryDll, $PublishPath) -ForegroundColor Red
     exit 1
 }
 
@@ -112,72 +121,68 @@ $vbsPath = Join-Path $PublishPath 'start-api-min.vbs'
 $logonBatPath = Join-Path $PublishPath 'start-api-logon.bat'
 $userId = "$env:USERDOMAIN\$env:USERNAME"
 
-$bat = @"
-@echo off
-cd /d "%~dp0"
-if not exist logs mkdir logs
-if exist "%~dp0Install-ApsDependencies.ps1" (
-  powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0Install-ApsDependencies.ps1" >> logs\deps-console.log 2>&1
+$batLines = @(
+    '@echo off',
+    'cd /d "%~dp0"',
+    'if not exist logs mkdir logs',
+    'if exist "%~dp0Install-ApsDependencies.ps1" (',
+    '  powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0Install-ApsDependencies.ps1" >> logs\deps-console.log 2>&1',
+    ')',
+    'set ASPNETCORE_ENVIRONMENT=Production',
+    ("set ASPNETCORE_URLS=http://0.0.0.0:{0}" -f $Port),
+    'echo [%date% %time%] start-api.bat >> logs\startup.log',
+    ("if exist `"%~dp0{0}`" (" -f $entryExe),
+    ("  start `"APS`" /MIN `"%~dp0{0}`"" -f $entryExe),
+    ') else (',
+    ("  start `"APS`" /MIN dotnet `"%~dp0{0}`"" -f $entryDll),
+    ')',
+    'echo [%date% %time%] launched >> logs\startup.log'
 )
-set ASPNETCORE_ENVIRONMENT=Production
-set ASPNETCORE_URLS=http://0.0.0.0:$Port
-echo [%date% %time%] start-api.bat >> logs\startup.log
-if exist "%~dp0$entryExe" (
-  start "APS" /MIN "%~dp0$entryExe"
-) else (
-  start "APS" /MIN dotnet "%~dp0$entryDll"
+Write-TextFile -Path $batPath -Content ($batLines -join "`n")
+
+$logonLines = @(
+    '@echo off',
+    'cd /d "%~dp0"',
+    'if not exist logs mkdir logs',
+    'echo [%date% %time%] logon: restart for tray >> logs\startup.log',
+    ("taskkill /F /IM {0} >nul 2>&1" -f $entryExe),
+    'ping 127.0.0.1 -n 3 >nul',
+    'set ASPNETCORE_ENVIRONMENT=Production',
+    ("set ASPNETCORE_URLS=http://0.0.0.0:{0}" -f $Port),
+    ("if exist `"%~dp0{0}`" (" -f $entryExe),
+    ("  start `"APS`" `"%~dp0{0}`"" -f $entryExe),
+    ') else (',
+    ("  start `"APS`" dotnet `"%~dp0{0}`"" -f $entryDll),
+    ')',
+    'echo [%date% %time%] logon: launched >> logs\startup.log'
 )
-echo [%date% %time%] launched >> logs\startup.log
-"@
+Write-TextFile -Path $logonBatPath -Content ($logonLines -join "`n")
 
-$logonBat = @"
-@echo off
-cd /d "%~dp0"
-if not exist logs mkdir logs
-echo [%date% %time%] logon: restart for tray >> logs\startup.log
-taskkill /F /IM $entryExe >nul 2>&1
-ping 127.0.0.1 -n 3 >nul
-set ASPNETCORE_ENVIRONMENT=Production
-set ASPNETCORE_URLS=http://0.0.0.0:$Port
-if exist "%~dp0$entryExe" (
-  start "APS" "%~dp0$entryExe"
-) else (
-  start "APS" dotnet "%~dp0$entryDll"
+$vbsLines = @(
+    "' APS boot: minimize start-api.bat",
+    'Option Explicit',
+    'Dim sh, fso, base',
+    'Set sh = CreateObject("WScript.Shell")',
+    'Set fso = CreateObject("Scripting.FileSystemObject")',
+    'base = fso.GetParentFolderName(WScript.ScriptFullName)',
+    'If Right(base, 1) <> "\" Then base = base & "\"',
+    'sh.CurrentDirectory = base',
+    'sh.Run "cmd /c """ & base & "start-api.bat""", 7, True'
 )
-echo [%date% %time%] logon: launched >> logs\startup.log
-"@
-
-$vbs = @'
-' APS boot: minimize start-api.bat
-Option Explicit
-Dim sh, fso, base
-Set sh = CreateObject("WScript.Shell")
-Set fso = CreateObject("Scripting.FileSystemObject")
-base = fso.GetParentFolderName(WScript.ScriptFullName)
-If Right(base, 1) <> "\" Then base = base & "\"
-sh.CurrentDirectory = base
-sh.Run "cmd /c """ & base & "start-api.bat""", 7, True
-'@
-
-$utf8NoBom = New-Object System.Text.UTF8Encoding $false
-$batText = ($bat -replace "(?<!\r)\n", "`r`n")
-$logonText = ($logonBat -replace "(?<!\r)\n", "`r`n")
-[System.IO.File]::WriteAllText($batPath, $batText, $utf8NoBom)
-[System.IO.File]::WriteAllText($logonBatPath, $logonText, $utf8NoBom)
-[System.IO.File]::WriteAllText($vbsPath, $vbs, $utf8NoBom)
+Write-TextFile -Path $vbsPath -Content ($vbsLines -join "`n")
 
 Remove-TaskIfExists -Name $TaskName
 Remove-TaskIfExists -Name $LogonTaskName
 
-$trBoot = "wscript.exe //B `"$vbsPath`""
-$trLogon = "cmd.exe /c `"$logonBatPath`""
+$trBoot = 'wscript.exe //B "' + $vbsPath + '"'
+$trLogon = 'cmd.exe /c "' + $logonBatPath + '"'
 
 try {
     Invoke-SchTasks -ArgumentList @('/Create', '/F', '/TN', $TaskName, '/TR', $trBoot, '/SC', 'ONSTART', '/RU', 'SYSTEM', '/RL', 'HIGHEST')
     Invoke-SchTasks -ArgumentList @('/Create', '/F', '/TN', $LogonTaskName, '/TR', $trLogon, '/SC', 'ONLOGON', '/RU', $userId, '/RL', 'HIGHEST')
 }
 catch {
-    Write-Host "[错误] schtasks 注册失败: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host ("[ERROR] schtasks failed: {0}" -f $_.Exception.Message) -ForegroundColor Red
     exit 1
 }
 
@@ -191,14 +196,13 @@ $marker = @{
 Set-Content -Path (Join-Path $PublishPath '.autostart-installed.json') -Value $marker -Encoding UTF8
 
 Write-Host ''
-Write-Host "已注册计划任务:" -ForegroundColor Green
-Write-Host "  1) $TaskName      — 系统启动 / SYSTEM（先起服务）"
-Write-Host "  2) $LogonTaskName — 用户登录 / $userId（重启并显示托盘）"
-Write-Host "  启动脚本: $batPath"
-Write-Host "  登录脚本: $logonBatPath"
-Write-Host "  端口: $Port"
+Write-Host '[OK] Scheduled tasks registered:' -ForegroundColor Green
+Write-Host ("  1) {0}      - ONSTART / SYSTEM" -f $TaskName)
+Write-Host ("  2) {0} - ONLOGON / {1}" -f $LogonTaskName, $userId)
+Write-Host ("  start-api.bat: {0}" -f $batPath)
+Write-Host ("  logon bat:    {0}" -f $logonBatPath)
+Write-Host ("  Port: {0}" -f $Port)
 Write-Host ''
-Write-Host '验证: 任务计划程序 -> APS / APS-Logon' -ForegroundColor Cyan
-Write-Host '日志: publish\logs\startup.log' -ForegroundColor Cyan
-Write-Host ''
-Write-Host '说明: 开机后接口即可用；登录桌面后会短暂重启一次以出现托盘。' -ForegroundColor Yellow
+Write-Host 'Check: Task Scheduler -> APS / APS-Logon' -ForegroundColor Cyan
+Write-Host 'Log:   logs\startup.log' -ForegroundColor Cyan
+exit 0

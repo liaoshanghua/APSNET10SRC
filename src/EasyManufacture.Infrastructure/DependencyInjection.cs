@@ -27,12 +27,17 @@ public static class DependencyInjection
         services.Configure<DatabaseSettings>(configuration.GetSection(DatabaseSettings.SectionName));
         services.Configure<ScheduledTasksOptions>(configuration.GetSection(ScheduledTasksOptions.SectionName));
         services.Configure<LegacyWebOptions>(configuration.GetSection(LegacyWebOptions.SectionName));
+        services.Configure<AccountSecurityOptions>(configuration.GetSection(AccountSecurityOptions.SectionName));
+        EasyManufacture.Application.Security.AesPasswordHelper.Configure(
+            configuration.GetSection(AccountSecurityOptions.SectionName).Get<AccountSecurityOptions>()
+            ?? new AccountSecurityOptions());
 
         ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
 
         // --- 旧站 HTTP 转发（LegacyWeb:ForwardApsData / ForwardAllApsApi）---
         services.AddHttpClient(nameof(WeChatWebhookPushJob));
         services.AddHttpClient(nameof(DingTalkWebhookPushJob));
+        services.AddHttpClient(nameof(FeishuWebhookPushJob));
         services.AddHttpClient(nameof(GlobalLegacyPushTypeJob));
         services.AddHttpClient(nameof(LegacyApsDataForwarder));
         services.AddHttpClient(nameof(LegacyApsApiForwarder));
@@ -45,12 +50,15 @@ public static class DependencyInjection
         services.AddSingleton<IsgoPdfScheduledJob>();
         services.AddSingleton<WeChatWebhookPushJob>();
         services.AddSingleton<DingTalkWebhookPushJob>();
+        services.AddSingleton<FeishuWebhookPushJob>();
         services.AddSingleton<EkMoStartJob>();
         services.AddSingleton<SapInterfaceSyncJob>();
         services.AddSingleton<GlobalLegacyPushTypeJob>();
 
         services.AddHostedService<SapConnectionBootstrapHostedService>();
         services.AddHostedService<DatabaseSchemaUpgradeHostedService>();
+        services.AddSingleton<AccountPasswordMigrator>();
+        services.AddHostedService<AccountPasswordMigrateHostedService>();
         services.AddHostedService<GlobalScheduledTasksHostedService>();
 
         // --- EF Core + Dapper ---

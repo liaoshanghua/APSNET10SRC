@@ -1,21 +1,26 @@
 ﻿@echo off
-chcp 65001 >nul
+setlocal
 cd /d "%~dp0"
-title APS 结束旧进程
+title APS Kill Old Process
 
-echo 仅结束【本目录 appsettings 配置端口】上的 APS 实例，不影响其他端口。
+if not exist "%~dp0Test-ApsListenPort.ps1" (
+  echo [ERROR] Missing Test-ApsListenPort.ps1
+  pause
+  exit /b 1
+)
+
+echo Stop APS in this folder only (configured port). Then you can start again.
 echo.
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Test-ApsListenPort.ps1" -KillApsOnly
+%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Test-ApsListenPort.ps1" -KillApsOnly
 set ERR=%ERRORLEVEL%
 
 echo.
 if %ERR% EQU 0 (
-  echo 端口可用，可以重新运行 APS-启动.bat
+  echo [OK] This instance stopped. Run APS-启动.bat to start, or run it directly to restart.
 ) else (
-  echo 端口仍被占用，请查看上方 PID；勿使用 taskkill /IM APS.exe /F（会误杀其他实例）
-  echo 可手动: netstat -ano ^| findstr LISTENING
+  echo [WARN] Port still busy by another program. Check PID above.
+  echo Do NOT use: taskkill /IM APS.exe /F
 )
-echo.
 pause
 exit /b %ERR%

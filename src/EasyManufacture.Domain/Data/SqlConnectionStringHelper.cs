@@ -1,7 +1,7 @@
 namespace EasyManufacture.Domain.Data;
 
 /// <summary>
-/// 内网 SQL Server 常用自签名证书；Microsoft.Data.SqlClient 默认校验 SSL 会失败。
+/// 内网 SQL Server 常用自签名/无 TLS；Microsoft.Data.SqlClient 默认 Encrypt=True 会在预登录被远端掐断。
 /// </summary>
 public static class SqlConnectionStringHelper
 {
@@ -11,15 +11,29 @@ public static class SqlConnectionStringHelper
             return string.Empty;
 
         var value = connectionString.Trim();
+
+        // TrustServerCertificate：未配或非 true 时强制 True（与自签名证书兼容）
         if (TryGetKeyValue(value, "TrustServerCertificate", out var trustValue))
         {
-            if (IsTrue(trustValue))
-                return value;
-
-            return ReplaceKeyValue(value, "TrustServerCertificate", "True");
+            if (!IsTrue(trustValue))
+                value = ReplaceKeyValue(value, "TrustServerCertificate", "True");
+        }
+        else
+        {
+            value = value.EndsWith(';')
+                ? value + "TrustServerCertificate=True"
+                : value + ";TrustServerCertificate=True";
         }
 
-        return value.EndsWith(';') ? value + "TrustServerCertificate=True" : value + ";TrustServerCertificate=True";
+        // Encrypt：未显式配置时默认 False，避免内网 SQL 预登录 TLS 被强制关闭连接
+        if (!TryGetKeyValue(value, "Encrypt", out _))
+        {
+            value = value.EndsWith(';')
+                ? value + "Encrypt=False"
+                : value + ";Encrypt=False";
+        }
+
+        return value;
     }
 
     private static bool TryGetKeyValue(string connectionString, string key, out string value)

@@ -406,43 +406,68 @@ public partial class ApsCoreEngine
         }
         /// <summary>
         /// 盈瑞丰：出勤工时明细 汇总+动态列
+        /// 2026-09-14：避免 WorkTime* 为 NULL/类型强转抛错导致后续行日期列全部空白；
+        /// 匹配改用出勤 Remark1；日期按 yyyy-MM-dd；取值用 Convert.ToString。
         /// </summary>
         /// <param name="dataRow"></param>
         public void setDetail28589(DataRow dataRow)
         {
+            if (DtDetail == null || DtDetail.Rows.Count == 0)
+                return;
+
             //2026-03格式
-            string YearMonth = dataRow["YearMonth"].ToString();
+            string YearMonth = dataRow["YearMonth"]?.ToString() ?? "";
+            if (YearMonth.Length < 7)
+                return;
+
             int Year = int.Parse(YearMonth.Substring(0, 4));
             int Month = int.Parse(YearMonth.Substring(5, 2));
             int daysInMonth = DateTime.DaysInMonth(Year, Month);
-            string OrganizeID = dataRow["OrganizeID"].ToString();
-            string Extend1 = dataRow["Extend1"].ToString();
-            string Account = dataRow["Account"].ToString();
-            string PeriodOfTime = dataRow["PeriodOfTime"].ToString();
+            string OrganizeID = dataRow["OrganizeID"]?.ToString() ?? "";
+            string Remark1 = (dataRow.Table.Columns.Contains("Remark1")
+                ? dataRow["Remark1"]?.ToString()
+                : dataRow["Extend1"]?.ToString()) ?? "";
+            string Account = (dataRow["Account"]?.ToString() ?? "").Replace("'", "''");
+            string Remark1Filter = Remark1.Replace("'", "''");
+            string PeriodOfTime = dataRow["PeriodOfTime"]?.ToString() ?? "";
+
             for (int day = 1; day <= daysInMonth; day++)
             {
-                DataRow[] rows = DtDetail.Select($"OrganizeID={OrganizeID} AND Account='{Account}' AND Remark1='{Extend1}' AND AttendanceDate='{Year}-{Month}-{day}'");
-                if (rows.Length > 0)
+                string dayProp = $"{Month:D2}-{day:D2}";
+                if (!dataRow.Table.Columns.Contains(dayProp))
+                    continue;
+
+                string dateStr = $"{Year}-{Month:D2}-{day:D2}";
+                DataRow[] rows;
+                try
                 {
-                    decimal hours = 0;
-                    if (PeriodOfTime == "AM")
-                    {
-                        hours = (decimal)rows[0]["WorkTimeMorning"];
-                    }
-                    else if (PeriodOfTime == "PM")
-                    {
-                        hours = (decimal)rows[0]["WorkTimeAfternoon"];
-                    }
-                    else if (PeriodOfTime == "加班")
-                    {
-                        hours = (decimal)rows[0]["WorkTimeEvening"];
-                    }
-                    else
-                    {
-                        hours = (decimal)rows[0]["WorkTimeMorning"] + (decimal)rows[0]["WorkTimeAfternoon"] + (decimal)rows[0]["WorkTimeEvening"];
-                    }
-                    dataRow[$"{Month:D2}-{day:D2}"] = hours.ToString();
+                    rows = DtDetail.Select(
+                        $"OrganizeID={OrganizeID} AND Account='{Account}' AND Remark1='{Remark1Filter}' AND AttendanceDate='{dateStr}'");
                 }
+                catch
+                {
+                    continue;
+                }
+
+                if (rows.Length == 0)
+                    continue;
+
+                object raw;
+                if (PeriodOfTime == "AM")
+                    raw = rows[0]["WorkTimeMorning"];
+                else if (PeriodOfTime == "PM")
+                    raw = rows[0]["WorkTimeAfternoon"];
+                else if (PeriodOfTime == "加班")
+                    raw = rows[0]["WorkTimeEvening"];
+                else
+                    raw = rows[0].Table.Columns.Contains("AttendanceTimes")
+                        ? rows[0]["AttendanceTimes"]
+                        : null;
+
+                if (raw == null || raw == DBNull.Value)
+                    continue;
+
+                dataRow[dayProp] = Convert.ToString(raw);
             }
         }
         /// <summary>

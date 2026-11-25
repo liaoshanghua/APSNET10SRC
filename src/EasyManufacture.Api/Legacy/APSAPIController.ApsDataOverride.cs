@@ -125,11 +125,17 @@ public partial class APSAPIController
                         setDt = SetDt28668;
                         break;
                     }
-                case 28686:
-                    // 大叶：计划一致性月报（取数 7864→日一致性透视）
+                case 28720:
                     {
-                        setRowDetail = setDetail28686;
-                        setDt = SetDt28686;
+                        setRowDetail = setDetail28720;
+                        setDt = SetDt28720;
+                        break;
+                    }
+                case 28848:
+                    // 双班排班调整：白班/夜班子班次动态列（Peoples）
+                    {
+                        setRowDetail = setDetail28848;
+                        setDt = SetDt28848;
                         break;
                     }
                 case 15214:
@@ -674,6 +680,11 @@ public partial class APSAPIController
                         setRowDetail += setDetail27541;
                         setDt = SetDt27541;
 
+                        break;
+                    }
+                case 28731:
+                    {//排产完成：班组计划、机台计划按日展开，完成行标黄
+                        setDt = SetDt28731;
                         break;
                     }
                 #endregion

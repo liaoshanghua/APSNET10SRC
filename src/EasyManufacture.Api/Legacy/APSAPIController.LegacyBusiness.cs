@@ -16,42 +16,10 @@ using Newtonsoft.Json.Linq;
 using System.Data;
 using System.Globalization;
 using System.Net;
-using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
 using static EasyManufacture.Infrastructure.SystemInterface.K3Cloud.K3;
 using ApsLegacyJsonResult = EasyManufacture.Infrastructure.Legacy.ApsLegacyJsonResult;
-using EasyManufacture.Infrastructure.Legacy;
-using EasyManufacture.Core.ConfigTable;
-using EasyManufacture.Infrastructure.Legacy;
-
-using EasyManufacture.Infrastructure.SystemInterface.K3Cloud;
-using EasyManufacture.Infrastructure.SystemInterface.SAP;
-using EasyManufacture.Entitys;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Converters;
-using Newtonsoft.Json.Linq;
-using System;
-using System.Collections.Generic;
-using System.Configuration;
-using System.Data;
-
-using Microsoft.Data.SqlClient;
-using System.Globalization;
-using System.IO;
-using System.Linq;
-using System.Net;
-using System.Net.Http;
-using System.Runtime.InteropServices.ComTypes;
-using System.Runtime.Serialization;
-using System.Security.Cryptography;
-using System.Text;
-using System.Threading.Tasks;
-
-
-using System.Web.UI.WebControls;
-using static EasyManufacture.Infrastructure.SystemInterface.K3Cloud.K3;
 
 
 namespace EasyManufacture.Api.Controllers
@@ -62,7 +30,7 @@ namespace EasyManufacture.Api.Controllers
         string msg = "";
         private int SchedulingDays = 0;
         // GET: API123333
-//个性化开发逻辑
+        //个性化开发逻辑
         /// <summary>
         /// 按日期交货计划
         /// </summary>
@@ -3086,12 +3054,12 @@ select  WorkShopName,isNull(sum(PlanQty),0)  as PlanQty, isNull(sum(ConfirmQty),
 
             return SchedulingDays;
         }
-/// <summary>
+        /// <summary>
         /// 自定义的接口类型
         /// </summary>
         /// <returns></returns>
-        
-#region 捷德
+
+        #region 捷德
         /// <summary>
         /// 扫码接口
         /// </summary>
@@ -4295,116 +4263,6 @@ GROUP BY M.Code,
             }
 
             dataRow["BColors"] = bColors;
-        }
-
-        /// <summary>
-        /// 28686 计划一致性月报：按 DynamicDate1 生成「M月d日」列
-        /// </summary>
-        public void SetDt28686(ref DataTable dt)
-        {
-            DateTime startDate = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
-            DateTime endDate = startDate.AddMonths(1).AddDays(-1);
-            if (jObject != null && jObject.ContainsKey("DynamicDate1"))
-            {
-                JArray jArray = jObject["DynamicDate1"] as JArray;
-                if (jArray != null && jArray.Count >= 2 && !string.IsNullOrEmpty(jArray[0].ToString()))
-                {
-                    startDate = DateTime.Parse(jArray[0].ToString()).Date;
-                    endDate = DateTime.Parse(jArray[1].ToString()).Date;
-                }
-            }
-
-            startDateMin = startDate;
-            endDateMax28686 = endDate;
-
-            DtDetail = SqlHelper.ExecuteDataTable(string.Format(@"
-SELECT WorkShopID,
-       WorkShopName,
-       YearMonth,
-       CONVERT(varchar(10), ProductionDate, 120) AS ProductionDate,
-       PlanConsistencyPct
-FROM   dbo.V_APS_PlanConsistencyDayRate WITH (NOLOCK)
-WHERE  ProductionDate >= '{0:yyyy-MM-dd}'
-       AND ProductionDate <= '{1:yyyy-MM-dd}'
-", startDate, endDate));
-
-            while (startDate <= endDate)
-            {
-                string prop = string.Format("{0:MM-dd}", startDate);
-                string label = string.Format("{0}月{1}日", startDate.Month, startDate.Day);
-                if (!dt.Columns.Contains(prop))
-                {
-                    dt.Columns.Add(prop, typeof(string));
-                }
-                ElementColumn[0].Add(new ElementTableOuput()
-                {
-                    label = label,
-                    prop = prop,
-                    width = "70",
-                    isEdit = false
-                });
-                startDate = startDate.AddDays(1);
-            }
-            if (!dt.Columns.Contains("BColors"))
-            {
-                dt.Columns.Add("BColors", typeof(Dictionary<string, string>));
-            }
-        }
-
-        /// <summary>
-        /// 28686 计划一致性月报：行填充日一致性%
-        /// </summary>
-        public void setDetail28686(DataRow dataRow)
-        {
-            DateTime startDate = startDateMin;
-            DateTime endDate = endDateMax28686;
-            if (jObject != null && jObject.ContainsKey("DynamicDate1"))
-            {
-                JArray jArray = jObject["DynamicDate1"] as JArray;
-                if (jArray != null && jArray.Count >= 2 && !string.IsNullOrEmpty(jArray[0].ToString()))
-                {
-                    startDate = DateTime.Parse(jArray[0].ToString()).Date;
-                    endDate = DateTime.Parse(jArray[1].ToString()).Date;
-                }
-            }
-
-            Dictionary<string, string> bColors = new Dictionary<string, string>();
-            string workShopId = dataRow.Table.Columns.Contains("WorkShopID")
-                ? dataRow["WorkShopID"].ToString().Replace("'", "''")
-                : "";
-            string yearMonth = dataRow.Table.Columns.Contains("YearMonth")
-                ? dataRow["YearMonth"].ToString().Replace("'", "''")
-                : "";
-
-            while (startDate <= endDate)
-            {
-                string dayKey = string.Format("{0:yyyy-MM-dd}", startDate);
-                string filter = "ProductionDate='" + dayKey + "'";
-                if (!string.IsNullOrEmpty(workShopId))
-                {
-                    filter += " AND WorkShopID=" + workShopId;
-                }
-                if (!string.IsNullOrEmpty(yearMonth))
-                {
-                    filter += " AND YearMonth='" + yearMonth + "'";
-                }
-
-                DataRow[] dataRows = DtDetail != null ? DtDetail.Select(filter) : Array.Empty<DataRow>();
-                string col = string.Format("{0:MM-dd}", startDate);
-                if (dataRows.Length > 0 && dataRow.Table.Columns.Contains(col))
-                {
-                    dataRow[col] = dataRows[0]["PlanConsistencyPct"] == DBNull.Value
-                        ? ""
-                        : dataRows[0]["PlanConsistencyPct"].ToString();
-                }
-
-                startDate = startDate.AddDays(1);
-            }
-
-            if (dataRow.Table.Columns.Contains("BColors"))
-            {
-                dataRow["BColors"] = bColors;
-            }
         }
 
         public void setDetail11182(DataRow dataRow)
@@ -6307,25 +6165,35 @@ EXEC	@return_value = [dbo].[P_UpdateMonthPlanStartDate]
 
 
             //  dt.Columns.Add(new DataColumn("Lines", typeof(List<object>)));
+            if (ElementColumn == null)
+                ElementColumn = new List<List<ElementTableOuput>>();
+            if (ElementColumn.Count == 0)
+                ElementColumn.Add(new List<ElementTableOuput>());
 
             for (int i = 0; i < 10; i++)
             {
                 DateTime dateTime = DateTime.Now.AddMonths(i);
                 string label = "" + dateTime.Month + "月需求";
                 string prop = string.Format("{0:yyyyMM}月需求", dateTime);
-                dt.Columns.Add(prop, typeof(decimal));
-                ElementColumn[0].Add(new ElementTableOuput() { label = label, prop = prop, width = "80", isEdit = false, ControlType = "textbox", visible = true }); ;
+                if (!dt.Columns.Contains(prop))
+                    dt.Columns.Add(prop, typeof(decimal));
+                ElementColumn[0].Add(new ElementTableOuput() { label = label, prop = prop, width = "80", isEdit = false, ControlType = "textbox", visible = true, DataType = "decimal" }); ;
                 //求和
                 mSSQLCore.Dev_DictionaryFields.Add(new Dev_DictionaryField() { FooterType = "SUM", ParameterName = prop, DataType = "decimal", IsVisible = true });
                 label = "" + dateTime.Month + "月排产";
                 prop = string.Format("{0:yyyyMM}月排产", dateTime);
-                dt.Columns.Add(prop, typeof(decimal));
-                ElementColumn[0].Add(new ElementTableOuput() { label = label, prop = prop, width = "80", isEdit = false, ControlType = "textbox", visible = true });
+                if (!dt.Columns.Contains(prop))
+                    dt.Columns.Add(prop, typeof(decimal));
+                ElementColumn[0].Add(new ElementTableOuput() { label = label, prop = prop, width = "80", isEdit = false, ControlType = "textbox", visible = true, DataType = "decimal" });
                 //求和
                 mSSQLCore.Dev_DictionaryFields.Add(new Dev_DictionaryField() { FooterType = "SUM", ParameterName = prop, DataType = "decimal", IsVisible = true });
             }
 
-            dt.Columns.Add("BColors", typeof(Dictionary<string, string>));
+            if (!dt.Columns.Contains("BColors"))
+                dt.Columns.Add("BColors", typeof(Dictionary<string, string>));
+            // 导出写色时会读 FColors；无配色配置时也要有列，避免空引用/缺列
+            if (!dt.Columns.Contains("FColors"))
+                dt.Columns.Add("FColors", typeof(Dictionary<string, string>));
             DtDetail = SqlHelper.ExecuteDataTable(string.Format(@"
                 SELECT FORMAT(RequestDate,'yyyyMM') AS YearMonth,SUM(QTY) as Qty,PONO as SalesOrderNo,Code
                 FROM V_APS_BusinessOrderDetail
@@ -7131,6 +6999,49 @@ EXEC	@return_value = [dbo].[P_UpdateMonthPlanStartDate]
                 result = webApiResult.Result,
                 msg = webApiResult.Msg
             }); ;
+        }
+
+        /// <summary>
+        /// SAP HTTP 创建生产订单（MES/15）。Body 用内部字段：Extend12/Code/Qty/Unit/PlanStartDate/DeliveryDate 等。
+        /// </summary>
+        public string CreateProductionOrder()
+        {
+            WebApiResult webApiResult = new WebApiResult();
+            try
+            {
+                if (dev_Account == null)
+                {
+                    webApiResult.Msg = "当前登录信息已经丢失，请刷新页面重新登录";
+                    return JsonConvert.SerializeObject(new { result = false, msg = webApiResult.Msg });
+                }
+
+                JArray rows = JsonConvert.DeserializeObject(BodyJson) as JArray;
+                if (rows == null)
+                {
+                    JObject one = JsonConvert.DeserializeObject(BodyJson) as JObject;
+                    if (one != null)
+                        rows = new JArray(one);
+                }
+
+                if (rows == null || rows.Count == 0)
+                {
+                    webApiResult.Msg = "未接收到数据";
+                    return JsonConvert.SerializeObject(new { result = false, msg = webApiResult.Msg });
+                }
+
+                webApiResult = InterfaceSAP.CreateProductionOrderHttp(rows, dev_Account);
+            }
+            catch (Exception ex)
+            {
+                webApiResult.Msg = ex.Message;
+            }
+
+            return JsonConvert.SerializeObject(new
+            {
+                result = webApiResult.Result,
+                msg = webApiResult.Msg,
+                data = webApiResult.Data
+            });
         }
 
         /// <summary>
@@ -10007,7 +9918,6 @@ where ERPStartDate>='{0}' and ERPStartDate<='{1}'", StartDate, EndDate));
         DateTime startDateMin = DateTime.Now.Date;
         DateTime endDateMax28667 = DateTime.Now.Date.AddDays(30);
         DateTime endDateMax28668 = DateTime.Now.Date.AddDays(45);
-        DateTime endDateMax28686 = DateTime.Now.Date;
         /// <summary>
         /// 送货计划汇总，按线显示
         /// </summary>
@@ -13126,11 +13036,20 @@ AND WORKINGDATE<=dateadd(day,120,'{startDate}')
         /// <param name="EFTime">免登录地址过期时间</param>
         /// <param name="gopage">可选跳转页面</param>
         /// <returns>返回SSO地址</returns>
-        public string RequestSSOUrl(string loginid, long timestamp, string token, long EFTime, string gopage = "")
+        [HttpPost] // 确保有这个特性，或者保留你原有的路由特性
+        public string RequestSSOUrl()
         {
             try
             {
-                // 调用独立的校验方法验证请求参数
+                // JSON 与 application/x-www-form-urlencoded 都可读。不能用 [FromBody]，否则表单会被框架直接 415。
+                JObject data = ReadSsoRequestObject();
+                string loginid = data["loginid"]?.ToString();
+                long timestamp = data["timestamp"]?.ToObject<long>() ?? 0;
+                string token = data["token"]?.ToString();
+                long EFTime = data["EFTime"]?.ToObject<long>() ?? 0;
+                string gopage = data["gopage"]?.ToString() ?? "";
+
+                // 2. 调用独立的校验方法验证请求参数（以下代码完全保持你原来的逻辑不变）
                 var (isValid, errors, dt) = ValidateRequestParameters(loginid, timestamp, token, EFTime);
                 if (!isValid)
                 {
@@ -13141,17 +13060,16 @@ AND WORKINGDATE<=dateadd(day,120,'{startDate}')
                         ssourl = ""
                     });
                 }
+
                 string localToken = "";
                 string[] parts = AppInfo.SSOUrl.Split('‖').Select(p => p.Trim()).ToArray();
                 //0项目，1地址
                 string projectName = parts[0];
                 string projectUrl = parts[1];
+
                 if (projectName == "EK")
                 {
                     // EK AES加密
-                    // 定义AES密钥（和EK约定好的密钥）
-                    // string AESKey = "EkIT2007Y123321Y";
-                    //EK‖http://192.168.1.166‖EkIT2007Y123321Y
                     string AESKey = parts[2];
                     // 根据传入参数生成本地 token
                     localToken = EncryptToken($"ek_{loginid}|{timestamp}_sso", AESKey);
@@ -13159,12 +13077,10 @@ AND WORKINGDATE<=dateadd(day,120,'{startDate}')
                 else if (projectName == "XingHe")
                 {
                     // 星河 MD5 加密
-                    //XingHe‖http://192.168.1.231‖tJ7qE9sA2fDgHkLzP6bN4cV1mR8uY0w
-                    string XINGHE_SALT = parts[2];//"tJ7qE9sA2fDgHkLzP6bN4cV1mR8uY0w";
+                    string XINGHE_SALT = parts[2];
                     string signStr = $"{loginid}|{timestamp}|{XINGHE_SALT}";
                     localToken = MD5Encrypt(signStr);
                 }
-
 
                 // 验证 token 是否一致
                 if (localToken != token)
@@ -13176,6 +13092,7 @@ AND WORKINGDATE<=dateadd(day,120,'{startDate}')
                         ssourl = ""
                     });
                 }
+
                 token = Uri.EscapeDataString(token);
                 // 计算免登录地址的过期时间戳
                 long expirationTimestamp = timestamp + (EFTime * 60); // 当前时间戳 + 有效时间（秒）
@@ -13202,6 +13119,37 @@ AND WORKINGDATE<=dateadd(day,120,'{startDate}')
                 });
             }
         }
+
+        /// <summary>
+        /// 读取 SSO 参数。支持 application/json，以及单点登录平台使用的 application/x-www-form-urlencoded。
+        /// </summary>
+        private JObject ReadSsoRequestObject()
+        {
+            var raw = (BodyJson ?? string.Empty).Trim();
+            if (raw.StartsWith("{", StringComparison.Ordinal))
+            {
+                return JsonConvert.DeserializeObject<JObject>(raw) ?? new JObject();
+            }
+
+            if (raw.IndexOf('=') >= 0)
+            {
+                var parsed = new JObject();
+                foreach (var pair in raw.Split(new[] { '&' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var idx = pair.IndexOf('=');
+                    if (idx <= 0)
+                        continue;
+                    var key = Uri.UnescapeDataString(pair.Substring(0, idx).Replace("+", " "));
+                    var value = Uri.UnescapeDataString(pair.Substring(idx + 1).Replace("+", " "));
+                    parsed[key] = value;
+                }
+                if (parsed.Count > 0)
+                    return parsed;
+            }
+
+            return new JObject();
+        }
+
         /// <summary>
         /// 接收前端发送的SSO请求参数，并验证其合法性
         /// </summary>
@@ -13422,10 +13370,15 @@ AND WORKINGDATE<=dateadd(day,120,'{startDate}')
         /// <summary>
         /// MD5 加密方法
         /// </summary>
-        /// <param name="data">需要加密的内容</param>
+        /// <param name="data">需要加密的内容（Query / Form 均可；ApiController 默认不绑 form-data，空时再从 Request 取）</param>
         /// <returns>加密后的 string 字符串</returns>      
         public string MD5Encrypt(string data)
         {
+            if (string.IsNullOrEmpty(data))
+                data = Request["data"];
+            if (string.IsNullOrEmpty(data))
+                return JsonConvert.SerializeObject(new { result = false, msg = "缺少参数 data" });
+
             using (MD5 md5 = MD5.Create())
             {
                 byte[] bytes = Encoding.UTF8.GetBytes(data);
@@ -15378,8 +15331,8 @@ WHERE [SalesOrderDetailID] = '{salesOrderDetailID}'
         }
 
         /*
-         * EK  备料计划页面---订单下达按钮
-         * 订单下达
+         * 备料计划页面---订单下达按钮
+         * 订单下达（K3.ToStart → 金蝶 ToRelease）
          * */
         public string orderToStart()
         {
@@ -15422,6 +15375,8 @@ WHERE [SalesOrderDetailID] = '{salesOrderDetailID}'
             {
                 result = false;
                 msg = "数据操作失败,错误信息:" + ex.Message;
+                if (ex.InnerException != null)
+                    msg += " → " + ex.InnerException.Message;
             }
             return JsonConvert.SerializeObject(new { result, msg, response, orderNos });
         }
@@ -18642,9 +18597,12 @@ where A.FID={2}
 
 
             DtDetail = SqlHelper.ExecuteDataTable(string.Format(@"
-            SELECT *
+               SELECT SUM(WorkHour) AS WorkHour
+   ,MAX(Peoples) as Peoples,SUM(TotalHours) AS TotalHours
+   ,SUM(RemainingHours) AS RemainingHours
+   ,STRING_AGG(WorkingTimesName,',') AS WorkingTimesName,WorkingDate,OrganizeID
             FROM   V_APS_OrganizeWorkingTimesDetail 
-            WHERE WorkingDate>='{0}' and WorkingDate<='{1}'", d1, endDate));
+            WHERE WorkingDate>='{0}' and WorkingDate<='{1}'   GROUP BY WorkingDate,OrganizeID", d1, endDate));
 
 
         }
@@ -20562,6 +20520,12 @@ where A.FID={2}
         DataTable DtDetail11 = null;
         DataTable DtDetail12 = null;
         DataTable DtDetail13 = null;
+        /// <summary>28720 报工滚动：ProcessPlanID|yyyy-MM-dd → 当日产量，避免 setDetail 里 DataTable.Select。</summary>
+        Dictionary<string, decimal> dayQty28720 = null;
+        /// <summary>28848 双班排班：OrganizeID|yyyy-MM-dd|WorkingTimesID → (Peoples, TotalHours)。</summary>
+        Dictionary<string, (decimal Peoples, decimal TotalHours)> shiftVal28848 = null;
+        /// <summary>28848 双班子班次列（WorkingTimesID, WorkingTimesName）。</summary>
+        List<KeyValuePair<string, string>> shiftCols28848 = null;
         //
         /// <summary>
         /// 月度接单明细
@@ -24968,7 +24932,7 @@ group by GroupName");
                 {
 
                     groupNameData = dataTable,//数据
-                    result = dataTable.Rows.Count > 1//返回标记
+                    result = dataTable.Rows.Count > 0//返回标记
                            ,
 
                     msg = "OK"//返回的信息
@@ -25395,6 +25359,901 @@ group by GroupName");
 
             dataRow["BColors"] = bColors;
         }
+
+        /// <summary>
+        /// 28720 报工滚动：结构照抄 SetDt24403，明细表改为 APS_DayProduction。
+        /// 变更：2026-09-20 廖尚华-AI生成 线不一样时空一行；动态日期列改为 decimal 便于导出数字。
+        /// 变更：2026-10-15 廖尚华-AI生成 日产量改字典查找，去掉逐行 DataTable.Select。
+        /// </summary>
+        public void SetDt28720(ref DataTable dt)
+        {
+            DateTime today = DateTime.Now.Date;
+            DateTime endDate = today;
+            DateTime startDate = endDate.AddDays(-9);
+            if (jObject.ContainsKey("DynamicDate1"))
+            {
+                JArray jArray = jObject["DynamicDate1"] as JArray;
+                if (!string.IsNullOrEmpty(jArray[0].ToString()))
+                {
+                    startDate = DateTime.Parse(jArray[0].ToString());
+                    endDate = DateTime.Parse(jArray[1].ToString());
+                }
+            }
+            // 变更：2026-10-22 廖尚华-AI生成 动态列结束日封顶今天，不能报大于今天
+            if (endDate > today)
+                endDate = today;
+            if (startDate > endDate)
+                startDate = endDate;
+
+            // 变更：2026-10-22 廖尚华-AI生成 报工滚动只读 DataSource=APS报工；Status 约定必有且仅 1 有效
+            DtDetail = SqlHelper.ExecuteDataTable(string.Format(@"
+        SELECT A.ProcessPlanID, CAST(A.ProductionDate AS date) AS PlanDay, A.ProductionQty AS PlanQty
+        FROM APS_DayProduction A
+        WHERE A.ProductionDate >= '{0}' AND A.ProductionDate < DATEADD(day, 1, CAST('{1}' AS datetime))
+          AND A.Status = 1
+          AND A.DataSource = N'APS报工'
+        ORDER BY A.ProcessPlanID, A.ProductionDate",
+                startDate.ToString("yyyy-MM-dd"),
+                endDate.ToString("yyyy-MM-dd")));
+
+            dayQty28720 = new Dictionary<string, decimal>();
+            if (DtDetail != null)
+            {
+                foreach (DataRow r in DtDetail.Rows)
+                {
+                    if (r["ProcessPlanID"] == DBNull.Value || r["PlanDay"] == DBNull.Value)
+                        continue;
+                    if (!decimal.TryParse(Convert.ToString(r["PlanQty"]), out decimal q))
+                        continue;
+                    string k = Convert.ToString(r["ProcessPlanID"]) + "|"
+                        + Convert.ToDateTime(r["PlanDay"]).ToString("yyyy-MM-dd");
+                    dayQty28720[k] = q;
+                }
+            }
+
+            if (!dt.Columns.Contains("BColors"))
+                dt.Columns.Add("BColors", typeof(Dictionary<string, string>));
+
+            DateTime yesterday = today.AddDays(-3);
+            DateTime tempDate = startDate;
+            while (tempDate <= endDate)
+            {
+                string day = tempDate.ToString("MM-dd");
+                string day2 = tempDate.ToString("yyyy-MM-dd");
+                // 导出需数字：列类型/DataType 用 decimal（勿 string + 千分位）
+                if (!dt.Columns.Contains(day2))
+                    dt.Columns.Add(day2, typeof(decimal));
+                // 变更：2026-10-29 廖尚华-AI生成 动态列仅昨天、今天可编辑
+                bool canEdit =  tempDate >= yesterday;
+                ElementColumn[0].Add(new ElementTableOuput()
+                {
+                    label = day,
+                    prop = day2,
+                    width = "60",
+                    prop2 = day2,
+                    isEdit = canEdit,
+                    ControlType = "numberbox",
+                    DataType = "decimal",
+                    visible = true
+                });
+                if (mSSQLCore?.Dev_DictionaryFields != null
+                    && !mSSQLCore.Dev_DictionaryFields.Any(m => m.ParameterName == day2))
+                {
+                    mSSQLCore.Dev_DictionaryFields.Add(new Dev_DictionaryField()
+                    {
+                        FooterType = "SUM",
+                        ParameterName = day2,
+                        DataType = "decimal",
+                        IsVisible = true
+                    });
+                }
+                tempDate = tempDate.AddDays(1);
+            }
+
+            // 换线空一行：按 LineID 变化插入空行（依赖字典 SortType：LineName + SystemViewSort）
+            if (dt.Columns.Contains("LineID"))
+            {
+                string prevLineId = null;
+                for (int i = 0; i < dt.Rows.Count; i++)
+                {
+                    string lineId = dt.Rows[i]["LineID"] == DBNull.Value
+                        ? ""
+                        : dt.Rows[i]["LineID"].ToString();
+                    if (prevLineId != null
+                        && lineId != prevLineId
+                        && !string.IsNullOrEmpty(lineId))
+                    {
+                        DataRow blank = dt.NewRow();
+                        if (dt.Columns.Contains("ProcessPlanID"))
+                            blank["ProcessPlanID"] = -1;
+                        dt.Rows.InsertAt(blank, i);
+                        i++;
+                    }
+                    if (!string.IsNullOrEmpty(lineId))
+                        prevLineId = lineId;
+                }
+            }
+        }
+        public void setDetail28720(DataRow dataRow)
+        {
+            // 换线空行：ProcessPlanID=-1，不填报工明细
+            if (dataRow["ProcessPlanID"] == DBNull.Value
+                || !long.TryParse(dataRow["ProcessPlanID"].ToString(), out long id)
+                || id <= 0)
+            {
+                return;
+            }
+
+            DateTime today = DateTime.Now.Date;
+            DateTime endDate = today;
+            DateTime startDate = endDate.AddDays(-9);
+            if (jObject.ContainsKey("DynamicDate1"))
+            {
+                JArray jArray = jObject["DynamicDate1"] as JArray;
+                if (!string.IsNullOrEmpty(jArray[0].ToString()))
+                {
+                    startDate = DateTime.Parse(jArray[0].ToString());
+                    endDate = DateTime.Parse(jArray[1].ToString());
+                }
+            }
+            if (endDate > today)
+                endDate = today;
+            if (startDate > endDate)
+                startDate = endDate;
+
+            Dictionary<string, string> bColors = new Dictionary<string, string>();
+            DateTime currentDate = startDate;
+
+            while (currentDate <= endDate)
+            {
+                string day = currentDate.ToString("yyyy-MM-dd");
+                if (dayQty28720 != null
+                    && dayQty28720.TryGetValue(id.ToString() + "|" + day, out decimal m1))
+                {
+                    dataRow[day] = m1;
+                }
+
+                currentDate = currentDate.AddDays(1);
+            }
+
+            dataRow["BColors"] = bColors;
+        }
+
+        /// <summary>
+        /// 28720 报工滚动保存：结构照抄 SaveData24403，写入 APS_DayProduction（按 ProcessPlanID + 生产日）。
+        /// </summary>
+        public string SaveData28720()
+        {
+            bool result = false;
+            string msg = "";
+
+            try
+            {
+                JArray jArrayData = JsonConvert.DeserializeObject(BodyJson) as JArray;
+                if (jArrayData == null)
+                {
+                    msg = "未接收到数据，请确认是否为JSON格式";
+                    result = false;
+                }
+                else if (dev_Account == null)
+                {
+                    msg = "当前登录信息已经丢失，请刷新页面重新登录";
+                    result = false;
+                }
+                else if (jArrayData.Count == 0)
+                {
+                    msg = "没有需要保存的数据";
+                    result = true;
+                }
+                else
+                {
+                    DateTime today = DateTime.Now.Date;
+                    JObject firstObj = jArrayData[0] as JObject;
+                    var dateKeys = firstObj.Properties()
+                        .Select(p => p.Name)
+                        .Where(name => DateTime.TryParseExact(name, "yyyy-MM-dd",
+                                         CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                        .OrderBy(name => name)
+                        .ToList();
+
+                    if (dateKeys.Count == 0)
+                    {
+                        msg = "没有需要保存的报工日期";
+                        result = true;
+                        return JsonConvert.SerializeObject(new { result, msg });
+                    }
+
+                    // 变更：2026-10-22 廖尚华-AI生成 不能报大于今天的数据
+                    // 变更：2026-10-29 廖尚华-AI生成 仅允许编辑/保存昨天与今天
+                    // 变更：2026-10-30 廖尚华-AI生成 前天及更早列可能随行提交（只读展示值），校验时跳过不报错；落库循环本就不写这些列
+                    DateTime editableFrom = today.AddDays(-3);
+                    foreach (JObject obj in jArrayData)
+                    {
+                        foreach (string day in dateKeys)
+                        {
+                            if (!DateTime.TryParseExact(day, "yyyy-MM-dd",
+                                    CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime dayDate))
+                                continue;
+                            string rawFuture = obj[day]?.ToString() ?? "";
+                            if (string.IsNullOrWhiteSpace(rawFuture))
+                                continue;
+                            if (dayDate < editableFrom)
+                                continue;
+                            if (decimal.TryParse(rawFuture.Replace(",", ""), NumberStyles.Number,
+                                    CultureInfo.InvariantCulture, out decimal fq) && fq == 0
+                                && dayDate <= today)
+                                continue;
+                            if (dayDate > today)
+                            {
+                                msg = "不能报大于今天的数据";
+                                result = false;
+                                return JsonConvert.SerializeObject(new { result, msg });
+                            }
+                        }
+                    }
+
+                    // 变更：2026-10-22 廖尚华-AI生成 累计报工(APS报工)不能大于计划数 PlanQty
+                    // 变更：2026-11-20 廖尚华-AI生成 累计报工同时不能大于订单数量 APS_Order.Qty
+                    var validateIds = new HashSet<long>();
+                    foreach (JObject obj in jArrayData)
+                    {
+                        if (obj["ProcessPlanID"] != null
+                            && long.TryParse(obj["ProcessPlanID"].ToString(), out long vid)
+                            && vid > 0)
+                            validateIds.Add(vid);
+                    }
+                    if (validateIds.Count > 0)
+                    {
+                        string validateIdList = string.Join(",", validateIds);
+                        DataTable dtPlan = SqlHelper.ExecuteDataTable($@"
+SELECT P.ProcessPlanID,
+       ISNULL(P.PlanQty, 0) AS PlanQty,
+       ISNULL(O.Qty, 0) AS OrderQty
+FROM dbo.APS_ProcessPlan P WITH (NOLOCK)
+LEFT JOIN dbo.APS_Order O WITH (NOLOCK) ON O.OrderID = P.OrderID
+WHERE P.ProcessPlanID IN ({validateIdList})");
+                        var planQtyMap = new Dictionary<long, decimal>();
+                        var orderQtyMap = new Dictionary<long, decimal>();
+                        if (dtPlan != null)
+                        {
+                            foreach (DataRow r in dtPlan.Rows)
+                            {
+                                if (r["ProcessPlanID"] == DBNull.Value)
+                                    continue;
+                                long id = Convert.ToInt64(r["ProcessPlanID"]);
+                                decimal.TryParse(Convert.ToString(r["PlanQty"]), NumberStyles.Number,
+                                    CultureInfo.InvariantCulture, out decimal pq);
+                                decimal.TryParse(Convert.ToString(r["OrderQty"]), NumberStyles.Number,
+                                    CultureInfo.InvariantCulture, out decimal oq);
+                                planQtyMap[id] = pq;
+                                orderQtyMap[id] = oq;
+                            }
+                        }
+
+                        // 变更：2026-11-03 范龙生-AI生成 可编辑窗口内每一天都会随本次提交计入 editSum，
+                        // 这些日期必须整段从 OtherQty 排除。原先只排除窗口首尾两天，中间日期（如昨天）被加两次。
+                        var excludeDays = new List<string>();
+                        for (DateTime excludeDay = editableFrom; excludeDay <= today; excludeDay = excludeDay.AddDays(1))
+                            excludeDays.Add($"'{excludeDay:yyyy-MM-dd}'");
+                        string dateIn = string.Join(",", excludeDays);
+                        DataTable dtExist = SqlHelper.ExecuteDataTable($@"
+SELECT ProcessPlanID,
+       SUM(ISNULL(ProductionQty, 0)) AS OtherQty
+FROM dbo.APS_DayProduction WITH (NOLOCK)
+WHERE ProcessPlanID IN ({validateIdList})
+  AND Status = 1
+  AND DataSource = N'APS报工'
+  AND CAST(ProductionDate AS date) NOT IN ({dateIn})
+GROUP BY ProcessPlanID");
+                        var otherQtyMap = new Dictionary<long, decimal>();
+                        if (dtExist != null)
+                        {
+                            foreach (DataRow r in dtExist.Rows)
+                            {
+                                if (r["ProcessPlanID"] == DBNull.Value)
+                                    continue;
+                                long id = Convert.ToInt64(r["ProcessPlanID"]);
+                                decimal.TryParse(Convert.ToString(r["OtherQty"]), NumberStyles.Number,
+                                    CultureInfo.InvariantCulture, out decimal oq);
+                                otherQtyMap[id] = oq;
+                            }
+                        }
+
+                        foreach (JObject obj in jArrayData)
+                        {
+                            if (obj["ProcessPlanID"] == null
+                                || !long.TryParse(obj["ProcessPlanID"].ToString(), out long processPlanId)
+                                || processPlanId <= 0)
+                                continue;
+
+                            decimal editSum = 0;
+                            foreach (string day in dateKeys)
+                            {
+                                if (!DateTime.TryParseExact(day, "yyyy-MM-dd",
+                                        CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime dayDate)
+                                    || dayDate > today
+                                    || dayDate < editableFrom)
+                                    continue;
+                                string rawValue = obj[day]?.ToString() ?? "";
+                                if (string.IsNullOrWhiteSpace(rawValue))
+                                    continue;
+                                decimal.TryParse(rawValue.Replace(",", ""), NumberStyles.Number,
+                                    CultureInfo.InvariantCulture, out decimal productionQty);
+                                if (productionQty < 0)
+                                {
+                                    msg = "报工数不能为负数";
+                                    result = false;
+                                    return JsonConvert.SerializeObject(new { result, msg });
+                                }
+                                editSum += productionQty;
+                            }
+
+                            otherQtyMap.TryGetValue(processPlanId, out decimal otherQty);
+                            decimal newTotal = otherQty + editSum;
+                            planQtyMap.TryGetValue(processPlanId, out decimal planQty);
+                            orderQtyMap.TryGetValue(processPlanId, out decimal orderQty);
+                            string tipNo = obj["OrderNo"]?.ToString();
+                            string tipProc = obj["ProcessName"]?.ToString();
+                            if (newTotal > planQty)
+                            {
+                                msg = string.IsNullOrWhiteSpace(tipNo)
+                                    ? $"报工数不能大于计划数（工序计划{processPlanId}：累计{newTotal} > 计划{planQty}）"
+                                    : $"报工数不能大于计划数（{tipNo} {tipProc}：累计{newTotal} > 计划{planQty}）";
+                                result = false;
+                                return JsonConvert.SerializeObject(new { result, msg });
+                            }
+                            if (newTotal > orderQty)
+                            {
+                                msg = string.IsNullOrWhiteSpace(tipNo)
+                                    ? $"报工数不能大于订单数量（工序计划{processPlanId}：累计{newTotal} > 订单{orderQty}）"
+                                    : $"报工数不能大于订单数量（{tipNo} {tipProc}：累计{newTotal} > 订单{orderQty}）";
+                                result = false;
+                                return JsonConvert.SerializeObject(new { result, msg });
+                            }
+                        }
+                    }
+
+                    string account = (dev_Account.Account ?? "").Replace("'", "''");
+                    string userName = (dev_Account.Name ?? "").Replace("'", "''");
+
+                    var processPlanIds = new HashSet<long>();
+                    // 变更：2026-10-29 廖尚华-AI生成 订单操作日志改由触发器 TR_APS_DayProduction_OrderOperateLog 统一记录（含 28590）
+                    StringBuilder stringBuilder = new StringBuilder(
+                        "DECLARE @DayProductionID BIGINT;");
+
+                    foreach (JObject obj in jArrayData)
+                    {
+                        if (obj["ProcessPlanID"] == null
+                            || !long.TryParse(obj["ProcessPlanID"].ToString(), out long processPlanId)
+                            || processPlanId <= 0)
+                            continue;
+
+                        processPlanIds.Add(processPlanId);
+
+                        foreach (string day in dateKeys)
+                        {
+                            if (!DateTime.TryParseExact(day, "yyyy-MM-dd",
+                                    CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime dayDate)
+                                || dayDate > today
+                                || dayDate < editableFrom)
+                                continue;
+
+                            string rawValue = obj[day]?.ToString() ?? "";
+                            decimal.TryParse(
+                                rawValue.Replace(",", ""),
+                                NumberStyles.Number,
+                                CultureInfo.InvariantCulture,
+                                out decimal productionQty);
+
+                            // 变更：2026-10-22 廖尚华-AI生成 报工滚动落库 DataSource=APS报工；Status 仅认 1
+                            // 变更：2026-10-29 廖尚华-AI生成 仅昨天、今天可保存；日志由 DayProduction 触发器写
+                            string qtyStr = productionQty.ToString(CultureInfo.InvariantCulture);
+                            if (productionQty == 0)
+                            {
+                                stringBuilder.Append(string.Format(@"
+                                DELETE FROM dbo.APS_DayProduction
+                                WHERE ProcessPlanID = {0}
+                                  AND CAST(ProductionDate AS date) = '{1}'
+                                  AND Status = 1
+                                  AND DataSource = N'APS报工';
+", processPlanId, day));
+                            }
+                            else
+                            {
+                                stringBuilder.Append(string.Format(@"
+                                SET @DayProductionID = 0;
+                                SELECT @DayProductionID = DayProductionID
+                                FROM dbo.APS_DayProduction WITH (NOLOCK)
+                                WHERE ProcessPlanID = {0}
+                                  AND CAST(ProductionDate AS date) = '{1}'
+                                  AND Status = 1
+                                  AND DataSource = N'APS报工';
+                                IF @DayProductionID IS NULL OR @DayProductionID = 0
+                                BEGIN
+                                    INSERT INTO dbo.APS_DayProduction
+                                    (
+                                        ProcessPlanID, OrderID, MaterialID, LineID, WorkShopID, ProcessID,
+                                        ProductionDate, ProductionQty, Status, DataSource,
+                                        CreatedBy, CreatedByName, ModifiedBy, ModifiedByName, CreatedOn, ModifyedOn
+                                    )
+                                    SELECT
+                                        A.ProcessPlanID, A.OrderID, A.MaterialID, A.LineID, A.WorkShopID, A.ProcessID,
+                                        '{1}', {2}, 1, N'APS报工',
+                                        '{3}', N'{4}', '{3}', N'{4}', GETDATE(), GETDATE()
+                                    FROM dbo.APS_ProcessPlan A WITH (NOLOCK)
+                                    WHERE A.ProcessPlanID = {0};
+                                END
+                                ELSE
+                                BEGIN
+                                    UPDATE dbo.APS_DayProduction
+                                    SET ProductionQty = {2},
+                                        DataSource = N'APS报工',
+                                        ModifiedBy = '{3}',
+                                        ModifiedByName = N'{4}',
+                                        ModifyedOn = GETDATE()
+                                    WHERE DayProductionID = @DayProductionID
+                                      AND ISNULL(ProductionQty, 0) <> {2};
+                                END
+", processPlanId, day, qtyStr, account, userName));
+                            }
+                        }
+                    }
+
+                    // 变更：2026-09-20 廖尚华-AI生成 保存报工后按日表回写 HasQty/HasQty1/HasQty2
+                    // 变更：2026-09-21 廖尚华-AI生成 同步 APS_Order.ProducedQty（日表合计）
+                    if (processPlanIds.Count > 0)
+                    {
+                        string idList = string.Join(",", processPlanIds);
+                        stringBuilder.Append($@"
+DECLARE @Today date = CAST(GETDATE() AS date);
+UPDATE P
+SET P.HasQty  = ISNULL(X.HasQty, 0),
+    P.HasQty1 = ISNULL(X.HasQty1, 0),
+    P.HasQty2 = ISNULL(X.HasQty2, 0)
+FROM dbo.APS_ProcessPlan P
+LEFT JOIN (
+    SELECT ProcessPlanID,
+           SUM(CASE WHEN CAST(ProductionDate AS date) <= @Today THEN ProductionQty ELSE 0 END) AS HasQty,
+           SUM(CASE WHEN CAST(ProductionDate AS date) <  @Today THEN ProductionQty ELSE 0 END) AS HasQty1,
+           SUM(CASE WHEN CAST(ProductionDate AS date) =  @Today THEN ProductionQty ELSE 0 END) AS HasQty2
+    FROM dbo.APS_DayProduction WITH (NOLOCK)
+    WHERE ProcessPlanID IN ({idList})
+      AND Status = 1
+    GROUP BY ProcessPlanID
+) X ON X.ProcessPlanID = P.ProcessPlanID
+WHERE P.ProcessPlanID IN ({idList});
+
+UPDATE O
+SET O.ProducedQty = ISNULL(X.ProductionQty, 0)
+FROM dbo.APS_Order O
+INNER JOIN (
+    SELECT DISTINCT OrderID
+    FROM dbo.APS_ProcessPlan WITH (NOLOCK)
+    WHERE ProcessPlanID IN ({idList})
+) P ON P.OrderID = O.OrderID
+LEFT JOIN (
+    SELECT OrderID,
+           SUM(ProductionQty) AS ProductionQty
+    FROM dbo.APS_DayProduction WITH (NOLOCK)
+    WHERE Status = 1
+      AND OrderID IN (
+          SELECT DISTINCT OrderID
+          FROM dbo.APS_ProcessPlan WITH (NOLOCK)
+          WHERE ProcessPlanID IN ({idList})
+      )
+    GROUP BY OrderID
+) X ON X.OrderID = O.OrderID;
+");
+                    }
+
+                    SqlHelper.ExecuteNonQuery(SqlHelper.MSSQLConnectionString, CommandType.Text, stringBuilder.ToString());
+                    result = true;
+                    msg = "保存成功";
+                }
+            }
+            catch (Exception ex)
+            {
+                msg = ex.Message;
+            }
+
+            return JsonConvert.SerializeObject(new { result, msg });
+        }
+
+        /// <summary>
+        /// 28848 双班排班调整：子班次动态成列，每班次两列 Peoples(人数)、TotalHours(工时)。
+        /// 列 prop：{WorkingTimesID}_Peoples / {WorkingTimesID}_TotalHours
+        /// </summary>
+        public void SetDt28848(ref DataTable dt)
+        {
+            shiftCols28848 = new List<KeyValuePair<string, string>>();
+            shiftVal28848 = new Dictionary<string, (decimal Peoples, decimal TotalHours)>();
+            // CS1628：本地函数不能捕获 ref 参数，用普通引用即可（DataTable 为引用类型）
+            DataTable table = dt;
+
+            void AddDynCol(string prop, string label)
+            {
+                if (!table.Columns.Contains(prop))
+                    table.Columns.Add(prop, typeof(decimal));
+                ElementColumn[0].Add(new ElementTableOuput()
+                {
+                    label = label,
+                    prop = prop,
+                    width = "90",
+                    prop2 = prop,
+                    isEdit = true,
+                    ControlType = "numberbox",
+                    DataType = "decimal",
+                    visible = true
+                });
+                if (mSSQLCore?.Dev_DictionaryFields != null
+                    && !mSSQLCore.Dev_DictionaryFields.Any(m => m.ParameterName == prop))
+                {
+                    mSSQLCore.Dev_DictionaryFields.Add(new Dev_DictionaryField()
+                    {
+                        ParameterName = prop,
+                        Comment = label,
+                        DataType = "decimal",
+                        IsVisible = true
+                    });
+                }
+            }
+
+            DataTable dtShifts = SqlHelper.ExecuteDataTable(@"
+SELECT A.WorkingTimesID, A.WorkingTimesName, A.Extend6
+FROM dbo.APS_WorkingTimes A WITH (NOLOCK)
+INNER JOIN dbo.APS_WorkingTimes C WITH (NOLOCK)
+        ON A.ParentWorkingTimesID = C.WorkingTimesID
+       AND C.Extend6 = N'-1'
+WHERE A.Status = 1
+  AND A.Extend6 IS NOT NULL
+  AND A.Extend6 <> N''
+  AND A.Extend6 <> N'-1'
+ORDER BY TRY_CAST(A.Extend6 AS INT), A.WorkingTimesID");
+
+            if (dtShifts != null)
+            {
+                foreach (DataRow r in dtShifts.Rows)
+                {
+                    string wtId = Convert.ToString(r["WorkingTimesID"]);
+                    string wtName = Convert.ToString(r["WorkingTimesName"]);
+                    if (string.IsNullOrWhiteSpace(wtId))
+                        continue;
+                    if (string.IsNullOrWhiteSpace(wtName))
+                        wtName = wtId;
+                    shiftCols28848.Add(new KeyValuePair<string, string>(wtId, wtName));
+                    // 人数列在前，工时列在后
+                    AddDynCol(wtId + "_Peoples", wtName + "人数");
+                    AddDynCol(wtId + "_TotalHours", wtName + "工时");
+                }
+            }
+
+            DataTable dtDetail = SqlHelper.ExecuteDataTable(@"
+SELECT A.OrganizeID,
+       CAST(A.WorkingDate AS date) AS WorkingDate,
+       A.WorkingTimesID,
+       A.Peoples,
+       A.TotalHours
+FROM dbo.APS_OrganizeWorkingTimesDetail A WITH (NOLOCK)
+INNER JOIN dbo.APS_WorkingTimes WT WITH (NOLOCK)
+        ON A.WorkingTimesID = WT.WorkingTimesID
+INNER JOIN dbo.APS_WorkingTimes ParentWT WITH (NOLOCK)
+        ON WT.ParentWorkingTimesID = ParentWT.WorkingTimesID
+       AND ParentWT.Extend6 = N'-1'
+WHERE WT.Extend6 IS NOT NULL
+  AND WT.Extend6 <> N''
+  AND WT.Extend6 <> N'-1'");
+
+            if (dtDetail != null)
+            {
+                foreach (DataRow r in dtDetail.Rows)
+                {
+                    if (r["OrganizeID"] == DBNull.Value || r["WorkingDate"] == DBNull.Value || r["WorkingTimesID"] == DBNull.Value)
+                        continue;
+                    decimal.TryParse(Convert.ToString(r["Peoples"]), out decimal peoples);
+                    decimal.TryParse(Convert.ToString(r["TotalHours"]), out decimal totalHours);
+                    string k = Convert.ToString(r["OrganizeID"]) + "|"
+                        + Convert.ToDateTime(r["WorkingDate"]).ToString("yyyy-MM-dd") + "|"
+                        + Convert.ToString(r["WorkingTimesID"]);
+                    shiftVal28848[k] = (peoples, totalHours);
+                }
+            }
+        }
+
+        public void setDetail28848(DataRow dataRow)
+        {
+            if (shiftCols28848 == null || shiftCols28848.Count == 0)
+                return;
+            if (dataRow["OrganizeID"] == DBNull.Value || dataRow["WorkingDate"] == DBNull.Value)
+                return;
+
+            string orgId = Convert.ToString(dataRow["OrganizeID"]);
+            string day = Convert.ToDateTime(dataRow["WorkingDate"]).ToString("yyyy-MM-dd");
+            foreach (var col in shiftCols28848)
+            {
+                string k = orgId + "|" + day + "|" + col.Key;
+                string pProp = col.Key + "_Peoples";
+                string hProp = col.Key + "_TotalHours";
+                if (shiftVal28848 != null && shiftVal28848.TryGetValue(k, out var val))
+                {
+                    if (dataRow.Table.Columns.Contains(pProp))
+                        dataRow[pProp] = val.Peoples;
+                    if (dataRow.Table.Columns.Contains(hProp))
+                        dataRow[hProp] = val.TotalHours;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 97 排班调整（含页签）统一保存：
+        /// - 双班页签（动态列 *_Peoples / *_TotalHours）→ 转 SaveData28848
+        /// - 普通排班页签 → 按 WorkingTimesDetailID 回写 Peoples/TotalHours 等
+        /// </summary>
+        public string SaveData97()
+        {
+            bool result = false;
+            string msg = "";
+            try
+            {
+                JArray jArrayData = JsonConvert.DeserializeObject(BodyJson) as JArray;
+                if (jArrayData == null)
+                {
+                    msg = "未接收到数据，请确认是否为JSON格式";
+                    return JsonConvert.SerializeObject(new { result, msg });
+                }
+                if (dev_Account == null)
+                {
+                    msg = "当前登录信息已经丢失，请刷新页面重新登录";
+                    return JsonConvert.SerializeObject(new { result, msg });
+                }
+                if (jArrayData.Count == 0)
+                {
+                    result = true;
+                    msg = "没有需要保存的数据";
+                    return JsonConvert.SerializeObject(new { result, msg });
+                }
+
+                JObject firstObj = jArrayData[0] as JObject;
+                bool isDualShift = firstObj != null
+                    && firstObj.Properties().Any(p =>
+                        p.Name.EndsWith("_Peoples", StringComparison.OrdinalIgnoreCase)
+                        || p.Name.EndsWith("_TotalHours", StringComparison.OrdinalIgnoreCase));
+                if (isDualShift)
+                    return SaveData28848();
+
+                string account = (dev_Account.Account ?? "").Replace("'", "''");
+                string userName = (dev_Account.Name ?? "").Replace("'", "''");
+                StringBuilder sb = new StringBuilder();
+                foreach (JObject obj in jArrayData)
+                {
+                    string detailId = obj["WorkingTimesDetailID"]?.ToString();
+                    if (string.IsNullOrWhiteSpace(detailId))
+                        continue;
+                    detailId = detailId.Replace("'", "''");
+
+                    string setParts = "";
+                    if (obj["Peoples"] != null
+                        && decimal.TryParse((obj["Peoples"]?.ToString() ?? "").Replace(",", ""),
+                            NumberStyles.Number, CultureInfo.InvariantCulture, out decimal peoples))
+                        setParts += "Peoples = " + peoples.ToString(CultureInfo.InvariantCulture) + ",";
+                    if (obj["TotalHours"] != null
+                        && decimal.TryParse((obj["TotalHours"]?.ToString() ?? "").Replace(",", ""),
+                            NumberStyles.Number, CultureInfo.InvariantCulture, out decimal totalHours))
+                        setParts += "TotalHours = " + totalHours.ToString(CultureInfo.InvariantCulture) + ",";
+                    if (obj["WorkTime"] != null
+                        && decimal.TryParse((obj["WorkTime"]?.ToString() ?? "").Replace(",", ""),
+                            NumberStyles.Number, CultureInfo.InvariantCulture, out decimal workTime))
+                        setParts += "WorkTime = " + workTime.ToString(CultureInfo.InvariantCulture) + ",";
+                    if (obj["OverTime"] != null
+                        && decimal.TryParse((obj["OverTime"]?.ToString() ?? "").Replace(",", ""),
+                            NumberStyles.Number, CultureInfo.InvariantCulture, out decimal overTime))
+                        setParts += "OverTime = " + overTime.ToString(CultureInfo.InvariantCulture) + ",";
+                    if (obj["WorkingTimesID"] != null
+                        && !string.IsNullOrWhiteSpace(obj["WorkingTimesID"].ToString()))
+                        setParts += "WorkingTimesID = '" + obj["WorkingTimesID"].ToString().Replace("'", "''") + "',";
+
+                    if (string.IsNullOrEmpty(setParts))
+                        continue;
+
+                    sb.Append(string.Format(@"
+UPDATE dbo.APS_OrganizeWorkingTimesDetail
+SET {0}
+    ModifiedBy = '{1}',
+    ModifiedByName = N'{2}',
+    ModifyedOn = GETDATE()
+WHERE WorkingTimesDetailID = '{3}';
+", setParts, account, userName, detailId));
+                }
+
+                if (sb.Length == 0)
+                {
+                    result = true;
+                    msg = "没有需要保存的数据";
+                }
+                else
+                {
+                    SqlHelper.ExecuteNonQuery(SqlHelper.MSSQLConnectionString, CommandType.Text, sb.ToString());
+                    result = true;
+                    msg = "保存成功";
+                }
+            }
+            catch (Exception ex)
+            {
+                msg = ex.Message;
+            }
+            return JsonConvert.SerializeObject(new { result, msg });
+        }
+
+        /// <summary>
+        /// 28848 双班排班保存：按 OrganizeID + WorkingDate + WorkingTimesID 回写 Peoples、TotalHours。
+        /// 列：{WorkingTimesID}_Peoples / {WorkingTimesID}_TotalHours
+        /// </summary>
+        public string SaveData28848()
+        {
+            bool result = false;
+            string msg = "";
+
+            try
+            {
+                JArray jArrayData = JsonConvert.DeserializeObject(BodyJson) as JArray;
+                if (jArrayData == null)
+                {
+                    msg = "未接收到数据，请确认是否为JSON格式";
+                    result = false;
+                }
+                else if (dev_Account == null)
+                {
+                    msg = "当前登录信息已经丢失，请刷新页面重新登录";
+                    result = false;
+                }
+                else if (jArrayData.Count == 0)
+                {
+                    msg = "没有需要保存的数据";
+                    result = true;
+                }
+                else
+                {
+                    DataTable dtShifts = SqlHelper.ExecuteDataTable(@"
+SELECT A.WorkingTimesID, A.WorkingTimesName, ISNULL(A.WorkHour, 0) AS WorkHour,
+       ISNULL(A.TotalHour, 0) AS TotalHour, ISNULL(A.OverTimeHour, 0) AS OverTimeHour
+FROM dbo.APS_WorkingTimes A WITH (NOLOCK)
+INNER JOIN dbo.APS_WorkingTimes C WITH (NOLOCK)
+        ON A.ParentWorkingTimesID = C.WorkingTimesID
+       AND C.Extend6 = N'-1'
+WHERE A.Status = 1
+  AND A.Extend6 IS NOT NULL
+  AND A.Extend6 <> N''
+  AND A.Extend6 <> N'-1'");
+
+                    var shiftIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var shiftHour = new Dictionary<string, (decimal work, decimal total, decimal ot)>(StringComparer.OrdinalIgnoreCase);
+                    if (dtShifts != null)
+                    {
+                        foreach (DataRow r in dtShifts.Rows)
+                        {
+                            string id = Convert.ToString(r["WorkingTimesID"]);
+                            if (string.IsNullOrWhiteSpace(id))
+                                continue;
+                            shiftIds.Add(id);
+                            shiftHour[id] = (
+                                Convert.ToDecimal(r["WorkHour"]),
+                                Convert.ToDecimal(r["TotalHour"]),
+                                Convert.ToDecimal(r["OverTimeHour"]));
+                        }
+                    }
+
+                    if (shiftIds.Count == 0)
+                    {
+                        msg = "未配置双班子班次，无法保存";
+                        result = false;
+                        return JsonConvert.SerializeObject(new { result, msg });
+                    }
+
+                    string account = (dev_Account.Account ?? "").Replace("'", "''");
+                    string userName = (dev_Account.Name ?? "").Replace("'", "''");
+                    StringBuilder sb = new StringBuilder();
+                    sb.AppendLine("DECLARE @DetailID VARCHAR(50);");
+
+                    foreach (JObject obj in jArrayData)
+                    {
+                        if (obj["OrganizeID"] == null
+                            || !long.TryParse(obj["OrganizeID"].ToString(), out long organizeId)
+                            || organizeId <= 0)
+                            continue;
+                        if (obj["WorkingDate"] == null
+                            || !DateTime.TryParse(obj["WorkingDate"].ToString(), out DateTime workingDate))
+                            continue;
+
+                        string day = workingDate.ToString("yyyy-MM-dd");
+                        foreach (string wtId in shiftIds)
+                        {
+                            string pProp = wtId + "_Peoples";
+                            string hProp = wtId + "_TotalHours";
+                            // 两列都未提交则跳过该班次
+                            if (obj[pProp] == null && obj[hProp] == null)
+                                continue;
+
+                            decimal peoples = 0;
+                            decimal totalHours = 0;
+                            bool hasPeoples = obj[pProp] != null
+                                && decimal.TryParse((obj[pProp]?.ToString() ?? "").Replace(",", ""),
+                                    NumberStyles.Number, CultureInfo.InvariantCulture, out peoples);
+                            bool hasHours = obj[hProp] != null
+                                && decimal.TryParse((obj[hProp]?.ToString() ?? "").Replace(",", ""),
+                                    NumberStyles.Number, CultureInfo.InvariantCulture, out totalHours);
+
+                            shiftHour.TryGetValue(wtId, out var hours);
+                            // 未提交工时列时，新增用班次标准工时；更新则 SQL 里保留原值
+                            if (!hasHours)
+                                totalHours = hours.total;
+
+                            string peoplesStr = peoples.ToString(CultureInfo.InvariantCulture);
+                            string totalStr = totalHours.ToString(CultureInfo.InvariantCulture);
+                            string workStr = hours.work.ToString(CultureInfo.InvariantCulture);
+                            string otStr = hours.ot.ToString(CultureInfo.InvariantCulture);
+                            string wtSafe = wtId.Replace("'", "''");
+
+                            // 更新：只改提交了的列
+                            string setPeoples = hasPeoples ? ("Peoples = " + peoplesStr + ",") : "";
+                            string setHours = hasHours ? ("TotalHours = " + totalStr + ",") : "";
+
+                            sb.Append(string.Format(@"
+SET @DetailID = NULL;
+SELECT @DetailID = WorkingTimesDetailID
+FROM dbo.APS_OrganizeWorkingTimesDetail WITH (NOLOCK)
+WHERE OrganizeID = {0}
+  AND CAST(WorkingDate AS date) = '{1}'
+  AND WorkingTimesID = '{2}';
+IF @DetailID IS NULL OR @DetailID = ''
+BEGIN
+    SET @DetailID = 'P' + REPLACE(REPLACE(REPLACE(CONVERT(varchar(23), GETDATE(), 121), '-', ''), ':', ''), '.', '')
+                  + RIGHT('000' + CAST(ABS(CHECKSUM(NEWID())) % 1000 AS varchar(3)), 3);
+    INSERT INTO dbo.APS_OrganizeWorkingTimesDetail
+    (
+        WorkingTimesDetailID, OrganizeID, WorkingDate, Status,
+        CreatedBy, CreatedByName, CreatedOn, ModifiedBy, ModifiedByName, ModifyedOn,
+        Peoples, TotalHours, WorkingTimesID, OverTime, WorkTime
+    )
+    VALUES
+    (
+        @DetailID, {0}, '{1}', 1,
+        '{3}', N'{4}', GETDATE(), '{3}', N'{4}', GETDATE(),
+        {5}, {6}, '{2}', {7}, {8}
+    );
+END
+ELSE
+BEGIN
+    UPDATE dbo.APS_OrganizeWorkingTimesDetail
+    SET {9}{10}
+        ModifiedBy = '{3}',
+        ModifiedByName = N'{4}',
+        ModifyedOn = GETDATE()
+    WHERE WorkingTimesDetailID = @DetailID;
+END
+", organizeId, day, wtSafe, account, userName, peoplesStr, totalStr, otStr, workStr, setPeoples, setHours));
+                        }
+                    }
+
+                    if (sb.Length <= 40)
+                    {
+                        msg = "没有需要保存的数据";
+                        result = true;
+                    }
+                    else
+                    {
+                        SqlHelper.ExecuteNonQuery(SqlHelper.MSSQLConnectionString, CommandType.Text, sb.ToString());
+                        result = true;
+                        msg = "保存成功";
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                msg = ex.Message;
+            }
+
+            return JsonConvert.SerializeObject(new { result, msg });
+        }
+
         public string SaveData24403()
         {
             bool result = false;
@@ -27326,12 +28185,10 @@ group by PackPlanDay,SalesPlanProcessMaterialID
 
             string sql = $@"
                 SELECT 
-                    *,
-                CAST(AttendanceDate AS DATE) AS AttendanceDate99
-                FROM APS_LineAttendanceDetail 
+                    *
+                FROM V_APS_LineAttendanceDetailForBackend
                 WHERE AttendanceDate >= '{startDate:yyyy-MM-dd}'
                   AND AttendanceDate <  '{endDate:yyyy-MM-dd}' -- 使用 < 下月1号 覆盖整月
-                  AND AttendanceStatus = '76'
             ";
 
             // 执行查询
@@ -27353,49 +28210,74 @@ group by PackPlanDay,SalesPlanProcessMaterialID
                 if (!dt.Columns.Contains(prop))
                 {
                     dt.Columns.Add(prop);
-                    ElementColumn[0].Add(new ElementTableOuput() { label = prop, prop = prop, width = "60", prop2 = prop, routerName = true, isEdit = false, ControlType = "number" });
+                    ElementColumn[0].Add(new ElementTableOuput() { label = prop, prop = prop, width = "60", prop2 = prop, routerName = true, isEdit = false, ControlType = "textbox" });
                 }
             }
         }
         /// <summary>
         /// 盈瑞丰：出勤工时明细 汇总+动态列
+        /// 2026-09-14：避免 WorkTime* 为 NULL/(string)强转抛错导致后续行日期列全部空白；
+        /// 匹配改用出勤 Remark1；日期按 yyyy-MM-dd；取值用 Convert.ToString。
         /// </summary>
         /// <param name="dataRow"></param>
         public void setDetail28589(DataRow dataRow)
         {
+            if (DtDetail == null || DtDetail.Rows.Count == 0)
+                return;
+
             //2026-03格式
-            string YearMonth = dataRow["YearMonth"].ToString();
+            string YearMonth = dataRow["YearMonth"]?.ToString() ?? "";
+            if (YearMonth.Length < 7)
+                return;
+
             int Year = int.Parse(YearMonth.Substring(0, 4));
             int Month = int.Parse(YearMonth.Substring(5, 2));
             int daysInMonth = DateTime.DaysInMonth(Year, Month);
-            string OrganizeID = dataRow["OrganizeID"].ToString();
-            string Extend1 = dataRow["Extend1"].ToString();
-            string Account = dataRow["Account"].ToString();
-            string PeriodOfTime = dataRow["PeriodOfTime"].ToString();
+            string OrganizeID = dataRow["OrganizeID"]?.ToString() ?? "";
+            // 与 Backend 明细 Remark1（出勤工种）对齐，不用账号 Extend1
+            string Remark1 = (dataRow.Table.Columns.Contains("Remark1")
+                ? dataRow["Remark1"]?.ToString()
+                : dataRow["Extend1"]?.ToString()) ?? "";
+            string Account = (dataRow["Account"]?.ToString() ?? "").Replace("'", "''");
+            string Remark1Filter = Remark1.Replace("'", "''");
+            string PeriodOfTime = dataRow["PeriodOfTime"]?.ToString() ?? "";
+
             for (int day = 1; day <= daysInMonth; day++)
             {
-                DataRow[] rows = DtDetail.Select($"OrganizeID={OrganizeID} AND Account='{Account}' AND Remark1='{Extend1}' AND AttendanceDate='{Year}-{Month}-{day}'");
-                if (rows.Length > 0)
+                string dayProp = $"{Month:D2}-{day:D2}";
+                if (!dataRow.Table.Columns.Contains(dayProp))
+                    continue;
+
+                string dateStr = $"{Year}-{Month:D2}-{day:D2}";
+                DataRow[] rows;
+                try
                 {
-                    decimal hours = 0;
-                    if (PeriodOfTime == "AM")
-                    {
-                        hours = (decimal)rows[0]["WorkTimeMorning"];
-                    }
-                    else if (PeriodOfTime == "PM")
-                    {
-                        hours = (decimal)rows[0]["WorkTimeAfternoon"];
-                    }
-                    else if (PeriodOfTime == "加班")
-                    {
-                        hours = (decimal)rows[0]["WorkTimeEvening"];
-                    }
-                    else
-                    {
-                        hours = (decimal)rows[0]["WorkTimeMorning"] + (decimal)rows[0]["WorkTimeAfternoon"] + (decimal)rows[0]["WorkTimeEvening"];
-                    }
-                    dataRow[$"{Month:D2}-{day:D2}"] = hours.ToString();
+                    rows = DtDetail.Select(
+                        $"OrganizeID={OrganizeID} AND Account='{Account}' AND Remark1='{Remark1Filter}' AND AttendanceDate='{dateStr}'");
                 }
+                catch
+                {
+                    continue;
+                }
+
+                if (rows.Length == 0)
+                    continue;
+
+                object raw;
+                if (PeriodOfTime == "AM")
+                    raw = rows[0]["WorkTimeMorning"];
+                else if (PeriodOfTime == "PM")
+                    raw = rows[0]["WorkTimeAfternoon"];
+                else if (PeriodOfTime == "加班")
+                    raw = rows[0]["WorkTimeEvening"];
+                else
+                    raw = rows[0]["AttendanceTimes"];
+
+                // NULL/DBNull 不抛错，避免旧站 foreach 外层空 catch 中断后续行
+                if (raw == null || raw == DBNull.Value)
+                    continue;
+
+                dataRow[dayProp] = Convert.ToString(raw);
             }
         }
         /// <summary>
@@ -27408,92 +28290,125 @@ group by PackPlanDay,SalesPlanProcessMaterialID
             if (ElementColumn.Count == 0)
                 ElementColumn.Add(new List<ElementTableOuput>());
 
-            DateTime startDate = DateTime.Now;
-            DateTime endDate = DateTime.Now;
+            DateTime startDate;
+            DateTime endDate;
 
-            // ===================== SaveDate 取值逻辑 =====================
-            // 优先从当前页面 dt 取 SaveDate：全部相同则直接用；有多种则 fallback 查数据库
-            if (dt.Columns.Contains("SaveDate") && dt.Rows.Count > 0)
+            // ===================== 先取当前页面的 SaveDate =====================
+            DateTime? pageSaveDate = null;
+            bool hasSaveDateCol = dt.Columns.Contains("SaveDate");
+
+            if (hasSaveDateCol)
             {
-                var distinctDates = dt.AsEnumerable()
+                // 取页面里所有非空 SaveDate 去重
+                var distinctSaveDates = dt.Rows
+                    .Cast<DataRow>()
                     .Where(r => r["SaveDate"] != DBNull.Value && r["SaveDate"] != null)
                     .Select(r => Convert.ToDateTime(r["SaveDate"]).Date)
                     .Distinct()
                     .ToList();
 
-                if (distinctDates.Count == 1)
+                // 只有一个不同值 → 直接用页面的
+                if (distinctSaveDates.Count == 1)
                 {
-                    // 页面所有行 SaveDate 一致 → 直接用
-                    startDate = distinctDates[0];
+                    pageSaveDate = distinctSaveDates[0];
+                }
+            }
+
+            if (pageSaveDate.HasValue)
+            {
+                // 页面只有一个 SaveDate → 用它
+                startDate = pageSaveDate.Value;
+                endDate = startDate.AddDays(10);
+            }
+            else
+            {
+                // 页面有多个 SaveDate（或没有 SaveDate）→ 查数据库最新的
+                DataTable dtFreeze = SqlHelper.ExecuteDataTable(@"
+            SELECT TOP 1 SaveDate
+            FROM APS_ProcessPlanHistory
+            WHERE Status = 1
+            ORDER BY SaveDate DESC
+        ");
+
+                if (dtFreeze != null && dtFreeze.Rows.Count > 0)
+                {
+                    // 有锁定计划 → 用锁定日期
+                    startDate = Convert.ToDateTime(dtFreeze.Rows[0]["SaveDate"]);
                     endDate = startDate.AddDays(10);
                 }
                 else
                 {
-                    // 多种 SaveDate 或为空 → 维持原逻辑查数据库
-                    DataTable dtFreeze = SqlHelper.ExecuteDataTable(@"
-        SELECT TOP 1 SaveDate
-        FROM APS_ProcessPlanHistory
-        WHERE Status = 1
-        ORDER BY SaveDate DESC
-            ");
-                    startDate = Convert.ToDateTime(dtFreeze.Rows[0]["SaveDate"]);
-                    endDate = startDate.AddDays(10);
+                    // 没有锁定计划 → 用 jObject 的 DynamicDate1，否则默认今天起 30 天
+                    startDate = DateTime.Now.Date;
+                    endDate = startDate.AddDays(30);
+                    if (jObject != null && jObject.ContainsKey("DynamicDate1"))
+                    {
+                        JArray jArray = jObject["DynamicDate1"] as JArray;
+                        if (jArray != null && jArray.Count >= 2
+                            && !string.IsNullOrEmpty(jArray[0]?.ToString())
+                            && !string.IsNullOrEmpty(jArray[1]?.ToString()))
+                        {
+                            startDate = DateTime.Parse(jArray[0].ToString());
+                            endDate = DateTime.Parse(jArray[1].ToString());
+                        }
+                    }
                 }
             }
-            else
-            {
-                // 无 SaveDate 列或无数据 → 维持原逻辑查数据库
-                DataTable dtFreeze = SqlHelper.ExecuteDataTable(@"
-        SELECT TOP 1 SaveDate
-        FROM APS_ProcessPlanHistory
-        WHERE Status = 1
-        ORDER BY SaveDate DESC
-            ");
-                startDate = Convert.ToDateTime(dtFreeze.Rows[0]["SaveDate"]);
-                endDate = startDate.AddDays(10);
-            }
 
-            // ===================== 生成表头（只用到这两个日期） =====================
+            // ===================== 生成表头 =====================
+            string[] weekNames = { "日", "一", "二", "三", "四", "五", "六" };
+
             DateTime FirstDate = startDate;
             while (FirstDate <= endDate)
             {
-                string label = string.Format("{0:MM月dd日}", FirstDate);
+                string label = string.Format("{0:MM-dd}({1})", FirstDate, weekNames[(int)FirstDate.DayOfWeek]);
                 string prop = string.Format("{0:yyyy-MM-dd}", FirstDate);
                 dt.Columns.Add(prop, typeof(int));
-                ElementColumn[0].Add(new ElementTableOuput() { label = label, prop = prop, prop2 = prop, width = "80", isEdit = false, ControlType = "textbox", visible = true });
-
+                ElementColumn[0].Add(new ElementTableOuput()
+                {
+                    label = label,
+                    prop = prop,
+                    prop2 = prop,
+                    width = "80",
+                    isEdit = false,
+                    ControlType = "textbox",
+                    visible = true
+                });
                 FirstDate = FirstDate.AddDays(1);
             }
 
-            // 日计划
+            // ===================== 查询日计划和报工 =====================
             DtDetail = SqlHelper.ExecuteDataTable(string.Format(@"
-SELECT A.*
-FROM   V_APS周次日计划 A 
-WHERE  1=1
-AND A.PlanDay >= '{0}'
-AND A.PlanDay <= '{1}'
-", startDate.ToString("yyyy-MM-dd"), endDate.ToString("yyyy-MM-dd")));
+        SELECT A.*
+        FROM V_APS周次日计划 A 
+        WHERE A.PlanDay >= '{0}'
+          AND A.PlanDay <= '{1}'
+    ", startDate.ToString("yyyy-MM-dd"), endDate.ToString("yyyy-MM-dd")));
 
-            // 报工
             DtDetail1 = SqlHelper.ExecuteDataTable(string.Format(@"
-SELECT A.*
-FROM   V_APS周次报工 A 
-WHERE  1 = 1
-AND A.PlanDay >= '{0}'
-AND A.PlanDay <= '{1}'
-", startDate.ToString("yyyy-MM-dd"), endDate.ToString("yyyy-MM-dd")));
+        SELECT A.*
+        FROM V_APS周次报工 A 
+        WHERE A.PlanDay >= '{0}'
+          AND A.PlanDay <= '{1}'
+    ", startDate.ToString("yyyy-MM-dd"), endDate.ToString("yyyy-MM-dd")));
 
             dt.Columns.Add("BColors", typeof(Dictionary<string, string>));
 
-            // ===================== 赋值逻辑（修改取Qty为求和） =====================
+            // ===================== 判断是否有 SaveDate 列 =====================
+            bool hasSaveDate = dt.Columns.Contains("SaveDate");
+
+            // ===================== 赋值逻辑 =====================
             foreach (DataRow dataRow in dt.Rows)
             {
                 string ProcessPlanID = dataRow["ProcessPlanID"].ToString();
                 string DataType = dataRow["DataType"].ToString();
-                // ★ 取当前行的 SaveDate 作为过滤条件
-                string saveDate = dataRow["SaveDate"] != DBNull.Value && dataRow["SaveDate"] != null
-                    ? Convert.ToDateTime(dataRow["SaveDate"]).ToString("yyyy-MM-dd")
-                    : string.Empty;
+
+                // 只有存在 SaveDate 列时才取值
+                string saveDate = string.Empty;
+                if (hasSaveDate && dataRow["SaveDate"] != DBNull.Value && dataRow["SaveDate"] != null)
+                {
+                    saveDate = Convert.ToDateTime(dataRow["SaveDate"]).ToString("yyyy-MM-dd");
+                }
 
                 Dictionary<string, string> bColors = new Dictionary<string, string>();
 
@@ -27505,8 +28420,17 @@ AND A.PlanDay <= '{1}'
 
                     if (DataType == "预计")
                     {
-                        var sum = DtDetail.Compute("SUM(PlanQty)",
-                            "PlanDay = '" + prop + "' AND ProcessPlanID = '" + ProcessPlanID + "' AND SaveDate = '" + saveDate + "'");
+                        string filter;
+                        if (hasSaveDate && !string.IsNullOrEmpty(saveDate))
+                        {
+                            filter = "PlanDay = '" + prop + "' AND ProcessPlanID = '" + ProcessPlanID + "' AND SaveDate = '" + saveDate + "'";
+                        }
+                        else
+                        {
+                            filter = "PlanDay = '" + prop + "' AND ProcessPlanID = '" + ProcessPlanID + "'";
+                        }
+
+                        var sum = DtDetail.Compute("SUM(PlanQty)", filter);
                         if (sum != DBNull.Value && sum != null)
                             decimal.TryParse(sum.ToString(), out Qty);
                     }
@@ -27522,6 +28446,97 @@ AND A.PlanDay <= '{1}'
                     SecondDate = SecondDate.AddDays(1);
                 }
                 dataRow["BColors"] = bColors;
+            }
+        }
+
+        /// <summary>
+        /// 欧赛排产计划。只生成未来日期列，列头 MM-dd(周)，只填计划数。
+        /// </summary>
+        public void SetDt28731(ref DataTable dt)
+        {
+            if (ElementColumn == null)
+                ElementColumn = new List<List<ElementTableOuput>>();
+            if (ElementColumn.Count == 0)
+                ElementColumn.Add(new List<ElementTableOuput>());
+
+            DateTime startDate = DateTime.Now.Date;
+            DateTime endDate = startDate.AddDays(31);
+            if (jObject != null && jObject.ContainsKey("DynamicDate1"))
+            {
+                JArray jArray = jObject["DynamicDate1"] as JArray;
+                if (jArray != null && jArray.Count >= 2
+                    && !string.IsNullOrEmpty(jArray[0]?.ToString())
+                    && !string.IsNullOrEmpty(jArray[1]?.ToString()))
+                {
+                    DateTime pageStart = DateTime.Parse(jArray[0].ToString()).Date;
+                    DateTime pageEnd = DateTime.Parse(jArray[1].ToString()).Date;
+                    if (pageStart < startDate)
+                        pageStart = startDate;
+                    if (pageEnd >= pageStart)
+                    {
+                        startDate = pageStart;
+                        endDate = pageEnd;
+                    }
+                }
+            }
+
+            string[] weekNames = { "日", "一", "二", "三", "四", "五", "六" };
+
+            DateTime FirstDate = startDate;
+            while (FirstDate <= endDate)
+            {
+                string label = string.Format("{0:MM-dd}({1})", FirstDate, weekNames[(int)FirstDate.DayOfWeek]);
+                string prop = string.Format("{0:yyyy-MM-dd}", FirstDate);
+                dt.Columns.Add(prop, typeof(decimal));
+                ElementColumn[0].Add(new ElementTableOuput()
+                {
+                    label = label,
+                    prop = prop,
+                    prop2 = prop,
+                    width = "80",
+                    isEdit = false,
+                    ControlType = "textbox",
+                    visible = true
+                });
+                FirstDate = FirstDate.AddDays(1);
+            }
+
+            DtDetail = SqlHelper.ExecuteDataTable(string.Format(@"
+        SELECT P.MaterialID,
+               P.ProcessID,
+               P.OrderID,
+               CONVERT(varchar(10), D.PlanDay, 23) AS PlanDay,
+               SUM(CAST(D.PlanQty AS decimal(18, 4))) AS PlanQty
+        FROM   dbo.APS_DayPlan D WITH (NOLOCK)
+               INNER JOIN (SELECT ProcessPlanID, MaterialID, ProcessID, OrderID
+                           FROM   dbo.V_APS_MOPlanStep4V9 WITH (NOLOCK)
+                           UNION
+                           SELECT ProcessPlanID, MaterialID, ProcessID, OrderID
+                           FROM   dbo.V_APS_MOPlanStep4V12 WITH (NOLOCK)) P
+                       ON P.ProcessPlanID = D.ProcessPlanID
+        WHERE  D.PlanDay >= '{0}'
+               AND D.PlanDay < DATEADD(DAY, 1, '{1}')
+        GROUP  BY P.MaterialID, P.ProcessID, P.OrderID, CONVERT(varchar(10), D.PlanDay, 23)
+    ", startDate.ToString("yyyy-MM-dd"), endDate.ToString("yyyy-MM-dd")));
+
+            foreach (DataRow dataRow in dt.Rows)
+            {
+                string MaterialID = dataRow["MaterialID"].ToString();
+                string ProcessID = dataRow["ProcessID"].ToString().Replace("'", "''");
+                string OrderID = dataRow["OrderID"].ToString();
+
+                DateTime SecondDate = startDate;
+                while (SecondDate <= endDate)
+                {
+                    string prop = string.Format("{0:yyyy-MM-dd}", SecondDate);
+                    decimal Qty = 0;
+                    string filter = "PlanDay = '" + prop + "' AND MaterialID = " + MaterialID + " AND ProcessID = '" + ProcessID + "' AND OrderID = " + OrderID;
+                    var sum = DtDetail.Compute("SUM(PlanQty)", filter);
+                    if (sum != DBNull.Value && sum != null)
+                        decimal.TryParse(sum.ToString(), out Qty);
+                    if (Qty > 0) dataRow[prop] = Qty;
+                    SecondDate = SecondDate.AddDays(1);
+                }
             }
         }
 
@@ -27585,7 +28600,7 @@ WHERE  a.Status = 1
                 DataRow[] dataRows = dtjiandaoyun.Select("PlanDay='" + dr["PlanDay"].ToString() + "' and ProcessPlanID=" + dr["ProcessPlanID"].ToString());
                 if (dr["BColors"] != DBNull.Value)
                 {
-                    bColors = (Dictionary<string, string>)dr["BColors"]; 
+                    bColors = (Dictionary<string, string>)dr["BColors"];
                 }
                 if (dataRows.Length > 0)
                 {
@@ -27699,21 +28714,34 @@ WHERE  a.Status = 1
                     }
                     CheckResData = checkReqParams[5].Value.ToString();
                     SplitLog = checkReqParams[6].Value.ToString();
-                    //post json到拆单接口  --接口
-                    // 1. 准备 URL
-                    string apiUrl = "http://192.168.50.44:9091/api/split";
+                    // post json 到拆单接口（地址/鉴权读 App:DkSplitApiUrl、App:DkSplitApiKey）
+                    var cfg = LicenceRuntime.Configuration;
+                    string apiUrl = cfg["App:DkSplitApiUrl"] ?? cfg["DkSplitApiUrl"] ?? "";
+                    string apiKey = cfg["App:DkSplitApiKey"] ?? cfg["DkSplitApiKey"] ?? "";
+                    if (string.IsNullOrWhiteSpace(apiUrl))
+                    {
+                        msg = "未配置拆单接口地址 App:DkSplitApiUrl";
+                        throw new InvalidOperationException(msg);
+                    }
+                    if (string.IsNullOrWhiteSpace(apiKey))
+                    {
+                        msg = "未配置拆单接口鉴权 App:DkSplitApiKey（请求头 X-Api-Key）";
+                        throw new InvalidOperationException(msg);
+                    }
                     string spiltResBodyStr = null;
                     Object ResObj = new
                     {
 
                     };
-                    // 2. 创建请求内容
+                    // 2. 创建请求内容（Content-Type: application/json）
                     var content = new StringContent(CheckResData, Encoding.UTF8, "application/json");
 
                     // 2. 初始化 HttpClient (建议在实际项目中使用 using 或 IHttpClientFactory 管理生命周期)
                     using (var client = new HttpClient())
                     {
                         client.Timeout = TimeSpan.FromSeconds(9000);
+                        client.DefaultRequestHeaders.Remove("X-Api-Key");
+                        client.DefaultRequestHeaders.TryAddWithoutValidation("X-Api-Key", apiKey);
 
                         int maxRetries = 2; // 最多尝试2次
                         int currentTry = 0;
@@ -27794,6 +28822,19 @@ WHERE  a.Status = 1
                     SqlHelper.ExecuteNonQuery(SqlHelper.MSSQLConnectionString, "P_DKSplitOrderAfter", splitParams);
                     result = splitParams[3].Value.ToString().ToLower() == "true";
                     msg = splitParams[4].Value.ToString();
+                    if (!result)
+                    {
+                        throw new InvalidOperationException(msg);
+                    }
+
+                    SqlParameter[] downERPParams = new SqlParameter[3];
+                    downERPParams[0] = new SqlParameter("@SplitLog", SplitLog);//传数据
+                    downERPParams[1] = new SqlParameter("@Result", SqlDbType.Bit);//结果
+                    downERPParams[2] = new SqlParameter("@Msg", SqlDbType.NVarChar, 500);//返回消息
+                    downERPParams[1].Direction = downERPParams[2].Direction = ParameterDirection.Output;
+                    SqlHelper.ExecuteNonQuery(SqlHelper.MSSQLConnectionString, "P_DK拆单后同步ERP数据", downERPParams);
+                    result = downERPParams[1].Value.ToString().ToLower() == "true";
+                    msg = downERPParams[2].Value.ToString();
                     if (!result)
                     {
                         throw new InvalidOperationException(msg);
@@ -29209,5 +30250,270 @@ WHERE  a.Status = 1
         //    }
         //    System.IO.File.Move(sourcePath, destPath);
         //}
+
+        /// <summary>
+        /// APS 推送交货计划到 SRM（参考 ES01：OAuth client_credentials + header/body 信封）
+        /// 数据来源：V_APS_DeliveryDataHistory（不调用 P_APS_DeliveryDataHistory）
+        /// BodyJson 可选：
+        ///   saveDate(yyyy-MM-dd，默认今天)、dryRun(true 只组报文不推)、
+        ///   clientId/clientSecret/baseUrl/interfaceCode/apiPath/applicationCode/externalSystemCode 覆盖配置
+        /// </summary>
+        public string PushDeliveryPlanToSRM()
+        {
+            bool result = false;
+            string msg = "";
+            string detailMsg = "";
+            string tokenResponse = "";
+            string srmResponse = "";
+            string requestBodyJson = "";
+            string accessToken = "";
+            string batchNum = "";
+
+            try
+            {
+                JObject jObject = string.IsNullOrWhiteSpace(BodyJson)
+                    ? new JObject()
+                    : (JsonConvert.DeserializeObject(BodyJson) as JObject) ?? new JObject();
+
+                bool dryRun = jObject.Value<bool?>("dryRun") ?? false;
+                string saveDateText = jObject["saveDate"]?.ToString()?.Trim();
+                DateTime saveDate;
+                if (string.IsNullOrWhiteSpace(saveDateText) || !DateTime.TryParse(saveDateText, out saveDate))
+                    saveDate = DateTime.Now.Date;
+
+                // 配置：Body 可覆盖 appsettings App:*（与 ES01 Apifox 一致，可指向 SIT）
+                string baseUrl = FirstNonEmpty(
+                    jObject["baseUrl"]?.ToString(),
+                    TryAppInfo("SRMUrl"),
+                    "https://gateway.test.isrm.going-link.com").TrimEnd('/');
+                string clientId = FirstNonEmpty(
+                    jObject["clientId"]?.ToString(),
+                    TryAppInfo("SRMClientId"),
+                    "sitf-dyyl-client");
+                string clientSecret = FirstNonEmpty(
+                    jObject["clientSecret"]?.ToString(),
+                    TryAppInfo("SRMClientSecret"),
+                    "secret");
+                string applicationCode = FirstNonEmpty(
+                    jObject["applicationCode"]?.ToString(),
+                    TryAppInfo("SRMApplicationCode"),
+                    "GOINGLINK_CLOUD_TEST");
+                string applicationGroupCode = FirstNonEmpty(
+                    jObject["applicationGroupCode"]?.ToString(),
+                    TryAppInfo("SRMApplicationGroupCode"),
+                    "PUBLIC_CLOUD");
+                string externalSystemCode = FirstNonEmpty(
+                    jObject["externalSystemCode"]?.ToString(),
+                    TryAppInfo("SRMExternalSystemCode"),
+                    "DYYL_D4JF9CNQ2P");
+                // 交货计划接口码/路径需 SRM 确认；默认按 ES01 同风格占位
+                string interfaceCode = FirstNonEmpty(
+                    jObject["interfaceCode"]?.ToString(),
+                    TryAppInfo("SRMDeliveryInterfaceCode"),
+                    "SODR_DP_IMP");
+                string apiPath = FirstNonEmpty(
+                    jObject["apiPath"]?.ToString(),
+                    TryAppInfo("SRMDeliveryApiPath"),
+                    "/sitf/v1/rest/new-delivery-plans/receiver-data");
+                if (!apiPath.StartsWith("/"))
+                    apiPath = "/" + apiPath;
+
+                // 读视图：SELECT *；推 SRM 的 body 字段以视图列为准（改视图即可改推送字段）
+                // SaveDate / Status 仅筛选，组 body 时排除
+                string sql = string.Format(@"
+SELECT  *
+FROM    dbo.V_APS_DeliveryDataHistory WITH (NOLOCK)
+WHERE   CAST(SaveDate AS DATE) = '{0}'
+        AND ISNULL(Status, 1) = 1
+ORDER BY esItemCode, needByDate",
+                    saveDate.ToString("yyyy-MM-dd"));
+
+                DataTable dt = SqlHelper.ExecuteDataTable(sql);
+
+                if (dt.Rows.Count == 0)
+                {
+                    result = false;
+                    msg = $"未找到交货计划数据：SaveDate={saveDate:yyyy-MM-dd}（请先有 V_APS_DeliveryDataHistory 数据，本次不调存储过程）";
+                    return JsonConvert.SerializeObject(new { result, msg, saveDate = saveDate.ToString("yyyy-MM-dd"), count = 0 });
+                }
+
+                batchNum = "S" + DateTime.Now.ToString("yyyyMMddHHmmss") + new Random().Next(0, 10000).ToString("D4");
+
+                var bodyExcludeCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "SaveDate", "Status" };
+                var bodyArr = new JArray();
+                foreach (DataRow row in dt.Rows)
+                {
+                    var item = new JObject();
+                    foreach (DataColumn col in dt.Columns)
+                    {
+                        if (bodyExcludeCols.Contains(col.ColumnName))
+                            continue;
+                        object raw = row[col];
+                        if (raw == null || raw == DBNull.Value)
+                        {
+                            item[col.ColumnName] = null;
+                            continue;
+                        }
+                        if (raw is DateTime dtVal)
+                            item[col.ColumnName] = dtVal.ToString("yyyy-MM-dd");
+                        else if (raw is decimal || raw is double || raw is float || raw is int || raw is long || raw is short || raw is byte)
+                            item[col.ColumnName] = JToken.FromObject(raw);
+                        else
+                            item[col.ColumnName] = Convert.ToString(raw) ?? "";
+                    }
+                    bodyArr.Add(item);
+                }
+
+                var payload = new JObject
+                {
+                    ["header"] = new JObject
+                    {
+                        ["applicationCode"] = applicationCode,
+                        ["applicationGroupCode"] = applicationGroupCode,
+                        ["batchCount"] = "",
+                        ["batch_num"] = batchNum,
+                        ["externalSystemCode"] = externalSystemCode,
+                        ["interfaceCode"] = interfaceCode
+                    },
+                    ["body"] = bodyArr
+                };
+                requestBodyJson = payload.ToString(Formatting.None);
+
+                if (dryRun)
+                {
+                    result = true;
+                    msg = $"dryRun 成功，已组报文 {dt.Rows.Count} 行，未调用 SRM";
+                    return JsonConvert.SerializeObject(new
+                    {
+                        result,
+                        msg,
+                        dryRun = true,
+                        saveDate = saveDate.ToString("yyyy-MM-dd"),
+                        count = dt.Rows.Count,
+                        batchNum,
+                        tokenUrl = $"{baseUrl}/oauth/oauth/token",
+                        pushUrl = $"{baseUrl}{apiPath}",
+                        interfaceCode,
+                        request = payload
+                    });
+                }
+
+                // ① 取 Token（与 ES01 一致：query 传参）
+                string tokenUrl = $"{baseUrl}/oauth/oauth/token"
+                    + "?grant_type=client_credentials"
+                    + "&client_id=" + Uri.EscapeDataString(clientId)
+                    + "&client_secret=" + Uri.EscapeDataString(clientSecret)
+                    + "&scope=default";
+
+                var httpResult = Task.Run(async () =>
+                {
+                    using (var httpClient = new HttpClient())
+                    {
+                        httpClient.Timeout = TimeSpan.FromSeconds(120);
+
+                        using (var tokenReq = new HttpRequestMessage(HttpMethod.Post, tokenUrl))
+                        {
+                            tokenReq.Content = new StringContent("", Encoding.UTF8, "application/x-www-form-urlencoded");
+                            var tokenResp = await httpClient.SendAsync(tokenReq);
+                            tokenResponse = await tokenResp.Content.ReadAsStringAsync();
+                            if (!tokenResp.IsSuccessStatusCode)
+                                throw new InvalidOperationException($"取 Token HTTP {(int)tokenResp.StatusCode}: {tokenResponse}");
+
+                            var tokenObj = JObject.Parse(tokenResponse);
+                            accessToken = tokenObj["access_token"]?.ToString();
+                            if (string.IsNullOrWhiteSpace(accessToken))
+                                throw new InvalidOperationException("取 Token 失败（无 access_token）：" + tokenResponse);
+                        }
+
+                        // ② 推送交货计划
+                        using (var pushReq = new HttpRequestMessage(HttpMethod.Post, baseUrl + apiPath))
+                        {
+                            pushReq.Headers.TryAddWithoutValidation("Authorization", "Bearer " + accessToken);
+                            pushReq.Content = new StringContent(requestBodyJson, Encoding.UTF8, "application/json");
+                            var pushResp = await httpClient.SendAsync(pushReq);
+                            srmResponse = await pushResp.Content.ReadAsStringAsync();
+                            if (!pushResp.IsSuccessStatusCode)
+                                throw new InvalidOperationException($"推送 SRM HTTP {(int)pushResp.StatusCode}: {srmResponse}");
+                            return srmResponse;
+                        }
+                    }
+                }).GetAwaiter().GetResult();
+
+                srmResponse = httpResult;
+                bool bizOk = false;
+                try
+                {
+                    var respObj = JObject.Parse(srmResponse);
+                    bizOk = respObj.Value<bool?>("success") == true
+                            || respObj["code"]?.ToString() == "0"
+                            || string.Equals(respObj["code"]?.ToString(), "success", StringComparison.OrdinalIgnoreCase);
+                    if (!bizOk)
+                        throw new InvalidOperationException("SRM 业务失败：" + srmResponse);
+                }
+                catch (JsonReaderException)
+                {
+                    // 非 JSON 但 HTTP 已成功时仍当失败，避免误判
+                    throw new InvalidOperationException("SRM 返回非 JSON：" + srmResponse);
+                }
+
+                result = true;
+                msg = $"推送成功，共 {dt.Rows.Count} 行，batch_num={batchNum}";
+                detailMsg = msg;
+                systemLog.SaveLog(SystemLog.SystemLogType.接口推送,
+                    "PushDeliveryPlanToSRM 成功：" + detailMsg + "，请求：" + requestBodyJson + "，响应：" + srmResponse,
+                    null, null);
+            }
+            catch (Exception ex)
+            {
+                result = false;
+                msg = "推送交货计划到 SRM 失败：" + ex.Message;
+                detailMsg = ex.ToString();
+                systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败,
+                    "PushDeliveryPlanToSRM 失败：" + detailMsg + "，请求：" + requestBodyJson + "，Token响应：" + tokenResponse + "，SRM响应：" + srmResponse,
+                    null, null);
+            }
+
+            return JsonConvert.SerializeObject(new
+            {
+                result,
+                msg,
+                batchNum,
+                accessToken = string.IsNullOrEmpty(accessToken) ? null : "(hidden)",
+                request = string.IsNullOrEmpty(requestBodyJson) ? null : JToken.Parse(requestBodyJson),
+                tokenResponse = string.IsNullOrEmpty(tokenResponse) ? null : TryParseJson(tokenResponse),
+                srmResponse = string.IsNullOrEmpty(srmResponse) ? null : TryParseJson(srmResponse)
+            });
+        }
+
+        private static string FirstNonEmpty(params string[] values)
+        {
+            if (values == null) return "";
+            foreach (var v in values)
+            {
+                if (!string.IsNullOrWhiteSpace(v))
+                    return v.Trim();
+            }
+            return "";
+        }
+
+        private static string TryAppInfo(string propertyName)
+        {
+            try
+            {
+                var prop = typeof(AppInfo).GetProperty(propertyName);
+                if (prop == null) return "";
+                return prop.GetValue(null)?.ToString() ?? "";
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        private static object TryParseJson(string text)
+        {
+            try { return JToken.Parse(text); }
+            catch { return text; }
+        }
     }
 }

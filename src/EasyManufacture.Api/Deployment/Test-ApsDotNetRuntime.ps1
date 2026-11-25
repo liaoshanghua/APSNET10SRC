@@ -1,5 +1,5 @@
-﻿# 检测 APS 所需的 .NET 10 运行时（ASP.NET Core + Windows Desktop）
-# 退出码: 0=就绪 1=未找到 dotnet 10=未找到 dotnet 命令 2=缺 AspNetCore 3=缺 Desktop 4=两者都缺
+﻿# Detect .NET 10 runtimes for APS (ASP.NET Core + Windows Desktop).
+# Exit: 0=OK 1=generic fail 2=no AspNetCore 3=no Desktop 4=both missing 10=no dotnet
 param(
     [string]$PublishPath = $PSScriptRoot,
     [string]$MinimumVersion = '10.0.0'
@@ -41,26 +41,48 @@ function Get-DotNetExePath {
     return $null
 }
 
-function Test-Framework {
+function Test-FrameworkFromList {
     param([string[]]$Lines, [string]$Framework, [string]$MinVersion)
     $min = [Version]$MinVersion
     foreach ($line in $Lines) {
         if ($line -match "^$([regex]::Escape($Framework))\s+(\S+)") {
-            $ver = [Version]$matches[1]
+            $ver = [Version]$Matches[1]
             if ($ver.Major -eq $min.Major -and $ver -ge $min) { return $true }
         }
     }
     return $false
 }
 
+function Test-FrameworkFromShared {
+    param([string]$DotNetExe, [string]$FrameworkFolder, [string]$MinVersion)
+    if (-not $DotNetExe) { return $false }
+    $root = Split-Path -Parent $DotNetExe
+    $shared = Join-Path $root "shared\$FrameworkFolder"
+    if (-not (Test-Path -LiteralPath $shared)) { return $false }
+    $min = [Version]$MinVersion
+    Get-ChildItem -LiteralPath $shared -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+        try {
+            $ver = [Version]$_.Name
+            if ($ver.Major -eq $min.Major -and $ver -ge $min) { return $true }
+        }
+        catch { }
+    }
+    return $false
+}
+
+function Test-RuntimePresent {
+    param([string]$DotNetExe, [string[]]$Lines, [string]$ListName, [string]$SharedName, [string]$MinVersion)
+    if (Test-FrameworkFromList $Lines $ListName $MinVersion) { return $true }
+    return (Test-FrameworkFromShared $DotNetExe $SharedName $MinVersion)
+}
+
 $dotnet = Get-DotNetExePath $PublishPath
 if (-not $dotnet) { exit 10 }
 
 $lines = @(& $dotnet --list-runtimes 2>$null)
-if (-not $lines) { exit 10 }
 
-$hasAspNet = Test-Framework $lines 'Microsoft.AspNetCore.App' $MinimumVersion
-$hasDesktop = Test-Framework $lines 'Microsoft.WindowsDesktop.App' $MinimumVersion
+$hasAspNet = Test-RuntimePresent $dotnet $lines 'Microsoft.AspNetCore.App' 'Microsoft.AspNetCore.App' $MinimumVersion
+$hasDesktop = Test-RuntimePresent $dotnet $lines 'Microsoft.WindowsDesktop.App' 'Microsoft.WindowsDesktop.App' $MinimumVersion
 
 if ($hasAspNet -and $hasDesktop) { exit 0 }
 if (-not $hasAspNet -and -not $hasDesktop) { exit 4 }

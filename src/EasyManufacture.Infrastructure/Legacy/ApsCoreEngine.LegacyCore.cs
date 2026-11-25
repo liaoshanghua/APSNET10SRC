@@ -1,3 +1,4 @@
+using EasyManufacture.Application.Security;
 using EasyManufacture.Core.ConfigTable;
 using EasyManufacture.Infrastructure.Legacy;
 using EasyManufacture.Infrastructure.SystemInterface.EAST;
@@ -74,7 +75,11 @@ namespace EasyManufacture.Infrastructure.Legacy
         /// </summary>
          public static  Dictionary<string, CatchElemet> APSCatchElemet = new Dictionary<string, CatchElemet>();
         List<int> lstDayList = new List<int>() {5585,6734, 7946, 7945, 7955, 7954, 7957, 7956, 9016//, 9019//**********20240113为百威屏蔽
-                            , 9020, 9025,10115,8981,28673 };//28673是注塑专用
+                            , 9020, 9025,10115,8981,28673,28707
+                            // 滚动计划工艺视图（注塑/喷涂/SMT/DIP/组装/包装/前后工序/五金）
+                            , 28757,28758,28759,28760,28761,28762,28763,28764,28765,28766,28767,28768
+                            , 28769,28770,28771,28772,28773,28774,28775,28795,28796,28797,28798
+                            };//28673是注塑专用,28707
         /// <summary>
         /// 获取配置
         /// </summary>
@@ -488,7 +493,7 @@ WHERE  ENDDATE >= GETDATE()
        AND StartDate <= @d2 
 
 ");
-                                if (dtHoliday.Tables[0].Rows.Count > 0)
+                                if (AppInfo.HideHolidayColumn && dtHoliday.Tables[0].Rows.Count > 0)
                                 {
                                     
                                     dateTime2 = dateTime2.AddDays(int.Parse(dtHoliday.Tables[0].Rows[0][0].ToString()));
@@ -499,7 +504,7 @@ WHERE  ENDDATE >= GETDATE()
 
                                 // 获取星期名称
                               
-                                while (dateTime1<=dateTime2)
+                                    while (dateTime1<=dateTime2)
                                 {
                                     bool isEdit = dateTime1 >= DateTime.Now.Date; ;
                                     string dayName = culture.DateTimeFormat.GetDayName(dateTime1.DayOfWeek);
@@ -571,7 +576,7 @@ WHERE  ENDDATE >= GETDATE()
                                         obj.routerName = false;
                                         obj.cellStyle = true;
                                         obj.prop2 = string.Format("{0:MM-dd}dy2", dateTime1);
-                                        if (dtHoliday.Tables[1].Select($"StartDate<='{dateTime1}' and enddate>='{dateTime1}'").Length > 0)
+                                        if (AppInfo.HideHolidayColumn && dtHoliday.Tables[1].Select($"StartDate<='{dateTime1}' and enddate>='{dateTime1}'").Length > 0)
                                         {
                                             obj.visible = false;
                                             obj.width = "0";
@@ -3811,7 +3816,7 @@ WHERE  ENDDATE >= GETDATE()
        AND StartDate <= @d2 
 
 ");
-                                if (dtHoliday.Tables[0].Rows.Count > 0)
+                                if (AppInfo.HideHolidayColumn && dtHoliday.Tables[0].Rows.Count > 0)
                                 {
                                     dateTime2 = dateTime2.AddDays(int.Parse(dtHoliday.Tables[0].Rows[0][0].ToString()));
                                 }
@@ -3831,11 +3836,20 @@ WHERE  ENDDATE >= GETDATE()
                                 {
                                     lang = " AND RegionCode='" + Request.Headers["UserLanguage"] + "'";
                                 }
-                                var objs = Entities.SqlQueryRaw<V_APS_DayPlan>("SELECT * FROM V_APS_DayPlan(NOLOCK) WHERE STATUS=1 AND PLANDAY>='"+ dateTime1 + "' AND ProcessPlanID IN(" + processPlanIDs + ") "+ lang).ToList();
+                                List<V_APS_DayPlan>      objs = null;
                                 if (AppInfo.PushType == "DK"&&dicID== 8981)
                                 {
                                     objs= Entities.SqlQueryRaw<V_APS_DayPlan>("SELECT * FROM [V_APS_DayPlanHistory](NOLOCK) WHERE STATUS=1 AND PLANDAY>='" + dateTime1 + "' AND ProcessPlanID IN(" + processPlanIDs + ") " + lang).ToList();
 
+                                }
+                                else if (dicID == 28707)
+                                {//周计划封存
+                                    objs = Entities.SqlQueryRaw<V_APS_DayPlan>("SELECT * FROM [V_APS_DayPlan周计划封存](NOLOCK) WHERE  PLANDAY>='" + dateTime1 + "' AND ProcessPlanID IN(" + processPlanIDs + ") " + lang).ToList();
+
+                                }
+                                else
+                                {
+                                    objs=Entities.SqlQueryRaw<V_APS_DayPlan>("SELECT * FROM V_APS_DayPlan(NOLOCK) WHERE STATUS=1 AND PLANDAY>='" + dateTime1 + "' AND ProcessPlanID IN(" + processPlanIDs + ") " + lang).ToList();
                                 }
                                 //拉线上班信息
                                 // dsData.Tables[0].Columns.Add("LineWorkDays", typeof(Dictionary<string, LineWorkInfo>));//******************频闭，不再显示
@@ -6915,6 +6929,9 @@ SELECT  ''[Code]
 
           
                 SetDataColor(dsData.Tables[0]);
+                var devDictPwd = Entities.Query<Dev_Dictionary>().Where(m => m.DictionaryID == dicID).FirstOrDefault();
+                if (AccountDictionaryHelper.IsAccountDictionary(dicID, devDictPwd?.TabelName, devDictPwd?.ObjectName))
+                    AccountDictionaryHelper.AppendPwdRealColumn(dsData.Tables[0]);
                 if (isDownload == false)
                 {
                    
@@ -7545,7 +7562,7 @@ where ProducedDate>=CAST(GETDATE() AS DATE)
                             {
                                 bColor= "#EF949F";
                             }
-                            else if (workload < 0.99m)
+                            else if (workload < 0.90m)
                             {
                                 bColor = "#FFFF00";
                             }
@@ -7554,7 +7571,7 @@ where ProducedDate>=CAST(GETDATE() AS DATE)
                         bColors[objID]=bColor;
                         if (dayPlanInfo.PlanQty > 0)
                         {
-                            newRow[string.Format("{0}", objID)] = string.Format("{0:F2}", dayPlanInfo.PlanQty);
+                            newRow[string.Format("{0}", objID)] = string.Format("{0:F1}", dayPlanInfo.PlanQty);
 
                         }
 
@@ -8256,6 +8273,11 @@ WHERE DictionaryID={dicID}");
                     //result = false;
                     // msg = "当前的ID：" + dicID + "未找到记录";
                     return true;
+                }
+                // 账号字典（如 ID=3007 / Dev_Account）：保存前对明文 Pwd 做 AES（仅 AccountSecurity 已配置时）
+                if (AccountDictionaryHelper.IsAccountDictionary(dicID, dev_Dictionary.TabelName, dev_Dictionary.ObjectName))
+                {
+                    EasyManufacture.Application.Security.AesPasswordHelper.EncryptPwdFieldIfNeeded(jObject);
                 }
                 if (dev_Dictionary.ObjectName != dev_Dictionary.TabelName)
                 {//对象名和表名不一致，则需要找数据表本身的配置
@@ -14120,6 +14142,9 @@ WHERE YearMonth=FORMAT(GETDATE(),'yyyyMM') and  ProcessID='P202106171344021'
                 return true;
             if (System.Text.RegularExpressions.Regex.IsMatch(columnName, @"^\d{2}-\d{2}$"))
                 return true;
+            // 瑞能 10075/15210：yyyyMM月需求 / yyyyMM月排产 / yyyyMM月托盘数
+            if (System.Text.RegularExpressions.Regex.IsMatch(columnName, @"^\d{6}月"))
+                return true;
             if (columnName.Length > 1
                 && (columnName[0] == 'a' || columnName[0] == 'b' || columnName[0] == 'c')
                 && char.IsDigit(columnName[1]))
@@ -14234,66 +14259,106 @@ WHERE YearMonth=FORMAT(GETDATE(),'yyyyMM') and  ProcessID='P202106171344021'
             }
             catch { /* ignore */ }
             ApplyApsDataExportHooks();
-            string s = APSData();
-
-            if (dtData == null)
-                return View("Index");
-
-            foreach (DataColumn dc in dtData.Columns)
+            try
             {
-                if (IsInternalExportColumn(dc.ColumnName))
-                    continue;
+                string s = APSData();
 
-                string columnName = dc.ColumnName;
-
-                if (dtData.Columns.Contains(columnName + "Text"))
-                {//有转义的Text
-
-                    columnName = columnName + "Text";
-
+                if (dtData == null)
+                {
+                    OutputClient(
+                        System.Text.Encoding.UTF8.GetBytes("导出失败：dtData 为空（APSData 未产出表）。dicID=" + dicID),
+                        DateTime.Now.ToString("yyyy-MM-dd-HH-mm-ss") + "-export-error.txt",
+                        "text/plain; charset=utf-8");
+                    return View("Index");
                 }
 
-                ElementTableOuput d = null;
-                if (jObject != null && jObject.ContainsKey("DIsVisibleApp") && jObject["DIsVisibleApp"].ToString() == "1")
+                foreach (DataColumn dc in dtData.Columns)
                 {
-                    d = FindExportColumnDefinition(dc.ColumnName);
-                    if (d != null && d.IsVisibleApp != true)
-                        d = null;
+                    if (IsInternalExportColumn(dc.ColumnName))
+                        continue;
 
-                }
-                else
-                {
-                    d = FindExportColumnDefinition(dc.ColumnName);
-                    if (d != null)
+                    string columnName = dc.ColumnName;
+
+                    if (dtData.Columns.Contains(columnName + "Text"))
+                    {//有转义的Text
+
+                        columnName = columnName + "Text";
+
+                    }
+
+                    ElementTableOuput d = null;
+                    if (jObject != null && jObject.ContainsKey("DIsVisibleApp") && jObject["DIsVisibleApp"].ToString() == "1")
                     {
-                        decimal width= 0;
-                        decimal.TryParse(d.width, out width);
-                        if (width < 0)
+                        d = FindExportColumnDefinition(dc.ColumnName);
+                        if (d != null && d.IsVisibleApp != true)
+                            d = null;
+
+                    }
+                    else
+                    {
+                        d = FindExportColumnDefinition(dc.ColumnName);
+                        if (d != null)
                         {
-                            continue;
+                            decimal width= 0;
+                            decimal.TryParse(d.width, out width);
+                            if (width < 0)
+                            {
+                                continue;
+                            }
                         }
                     }
-                }
 
 
-                if (d != null&&d.visible)
-                {
-                    if (lstExportColumn.ContainsKey(columnName) == false)
+                    if (d != null&&d.visible)
                     {
-                        lstExportColumn.Add(columnName, d.label);
+                        if (lstExportColumn.ContainsKey(columnName) == false)
+                        {
+                            lstExportColumn.Add(columnName, d.label);
+                        }
+                    }
+                    else if (IsDynamicExportColumn(dc.ColumnName))
+                    {
+                        if (lstExportColumn.ContainsKey(columnName) == false)
+                            lstExportColumn.Add(columnName, GetDynamicExportColumnLabel(dc.ColumnName, d));
+                    }
+
+                }
+                MergeExportColumnsFromElementColumn(dtData);
+                if (lstExportColumn.Count == 0)
+                {
+                    // 兜底：字典/动态列都没挂上时，仍导出业务列，避免空表
+                    foreach (DataColumn dc in dtData.Columns)
+                    {
+                        if (IsInternalExportColumn(dc.ColumnName))
+                            continue;
+                        if (!lstExportColumn.ContainsKey(dc.ColumnName))
+                            lstExportColumn.Add(dc.ColumnName, dc.ColumnName);
                     }
                 }
-                else if (IsDynamicExportColumn(dc.ColumnName))
-                {
-                    if (lstExportColumn.ContainsKey(columnName) == false)
-                        lstExportColumn.Add(columnName, GetDynamicExportColumnLabel(dc.ColumnName, d));
-                }
-
+                if (string.IsNullOrEmpty(exportSplitBy) && jObject != null && jObject["ExportSplitBy"] != null)
+                    exportSplitBy = jObject["ExportSplitBy"].ToString()?.Trim();
+                ExportExcel(dtData, exportSplitBy);
             }
-            MergeExportColumnsFromElementColumn(dtData);
-            if (string.IsNullOrEmpty(exportSplitBy) && jObject != null && jObject["ExportSplitBy"] != null)
-                exportSplitBy = jObject["ExportSplitBy"].ToString()?.Trim();
-            ExportExcel(dtData, exportSplitBy);
+            catch (Exception ex)
+            {
+                try
+                {
+                    new Licence.SystemLog().SaveLog(SystemLog.SystemLogType.程序异常,
+                        "APSDataExcel失败 dicID=" + dicID + " rows=" + (dtData?.Rows.Count ?? -1)
+                        + " cols=" + (dtData?.Columns.Count ?? -1) + " exportCols=" + lstExportColumn.Count
+                        + "：" + ex.Message, null, null);
+                }
+                catch { /* ignore */ }
+                var detail = "导出失败 dicID=" + dicID
+                    + "\r\nrows=" + (dtData?.Rows.Count ?? -1)
+                    + "\r\ncols=" + (dtData?.Columns.Count ?? -1)
+                    + "\r\nexportCols=" + lstExportColumn.Count
+                    + "\r\n" + ex;
+                OutputClient(
+                    System.Text.Encoding.UTF8.GetBytes(detail),
+                    DateTime.Now.ToString("yyyy-MM-dd-HH-mm-ss") + "-export-error.txt",
+                    "text/plain; charset=utf-8");
+            }
             return View("Index");
         }
         /// <summary>
@@ -14524,15 +14589,22 @@ WHERE YearMonth=FORMAT(GETDATE(),'yyyyMM') and  ProcessID='P202106171344021'
             //单元格自动适应大小
             worksheet.Cells.Style.ShrinkToFit = false;
 
-            bool isColor = dt.Columns.Contains("BColors");
+            bool hasBColors = dt.Columns.Contains("BColors");
+            bool hasFColors = dt.Columns.Contains("FColors");
+            bool isColor = hasBColors || hasFColors;
 
             //写入数据
             for (int i = 0; i < dt.Rows.Count; i++)
             {
                 int j = 0;
                 DataRow dr = dt.Rows[i];
-                Dictionary<string, string> bColors = dr["BColors"] as Dictionary<string, string>;
-                Dictionary<string, string> fColors = dr["FColors"] as Dictionary<string, string>;
+                // 15210 等仅 SetDt 加了 BColors、无 Dev_ColorConfig 时不会有 FColors；禁止无列直取
+                Dictionary<string, string> bColors = hasBColors
+                    ? dr["BColors"] as Dictionary<string, string>
+                    : null;
+                Dictionary<string, string> fColors = hasFColors
+                    ? dr["FColors"] as Dictionary<string, string>
+                    : null;
                 foreach (var obj in lstExportColumn)
                 {
 
@@ -14547,13 +14619,27 @@ WHERE YearMonth=FORMAT(GETDATE(),'yyyyMM') and  ProcessID='P202106171344021'
                     
 
 
-                    if (isColor && bColors!=null&& bColors.ContainsKey(obj.Key))
+                    if (isColor && bColors != null && bColors.ContainsKey(obj.Key)
+                        && !string.IsNullOrWhiteSpace(bColors[obj.Key]))
                     {
-                        worksheet.Cells[rowIndex + i, colIndex + j].Style.Fill.BackgroundColor.SetColor(System.Drawing.ColorTranslator.FromHtml(bColors[obj.Key]));
+                        try
+                        {
+                            var cell = worksheet.Cells[rowIndex + i, colIndex + j];
+                            cell.Style.Fill.PatternType = ExcelFillStyle.Solid;
+                            cell.Style.Fill.BackgroundColor.SetColor(
+                                System.Drawing.ColorTranslator.FromHtml(bColors[obj.Key]));
+                        }
+                        catch { /* 配色失败不影响导出数值 */ }
                     }
-                    if (isColor &&fColors!=null&& fColors.ContainsKey(obj.Key))
+                    if (isColor && fColors != null && fColors.ContainsKey(obj.Key)
+                        && !string.IsNullOrWhiteSpace(fColors[obj.Key]))
                     {
-                        worksheet.Cells[rowIndex + i, colIndex + j].Style.Font.Color.SetColor(System.Drawing.ColorTranslator.FromHtml(fColors[obj.Key]));
+                        try
+                        {
+                            worksheet.Cells[rowIndex + i, colIndex + j].Style.Font.Color.SetColor(
+                                System.Drawing.ColorTranslator.FromHtml(fColors[obj.Key]));
+                        }
+                        catch { /* 配色失败不影响导出数值 */ }
                     }
                     if (n != null && !string.IsNullOrEmpty(n.ValidType))
                     {//有权限判断
@@ -14580,7 +14666,7 @@ WHERE YearMonth=FORMAT(GETDATE(),'yyyyMM') and  ProcessID='P202106171344021'
                                 try
                                 {
                                     // strbu.Append(string.Format(d.formater, dr[dc.ColumnName]).ToString().Replace("\t", "").Replace("\n", "") + "\t");
-                                    if ((d.DataType == "decimal" || d.DataType == "int" || d.DataType == "bigint" ) && !string.IsNullOrEmpty(dr[obj.Key].ToString()))
+                                    if ((d.DataType == "decimal" || d.DataType == "int" || d.DataType == "bigint" || IsDynamicDateQtyColumn(obj.Key)) && !string.IsNullOrEmpty(dr[obj.Key].ToString()))
                                     {
                                         try
                                         {
@@ -14627,37 +14713,49 @@ WHERE YearMonth=FORMAT(GETDATE(),'yyyyMM') and  ProcessID='P202106171344021'
                             }
                             else
                             {
-                                if ((d.DataType == "decimal"|| d.DataType == "int" || d.DataType == "bigint" || d.DataType == "datetime") && !string.IsNullOrEmpty(dr[obj.Key].ToString()))
+                                // 无 formater：数值/日期按类型写；动态日期数量列（09-18…）强制按数字
+                                string rawText = dr[obj.Key]?.ToString() ?? "";
+                                if (string.IsNullOrEmpty(rawText))
                                 {
-                                    worksheet.Cells[rowIndex + i, colIndex + j].Value = dr[obj.Key];
-                                    if (d.DataType == "datetime")
-                                    {
-                                        DateTime d10 = (DateTime)dr[obj.Key];
-                                        if(d10.Hour == 0 && d10.Minute == 0 && d10.Second == 0)
-                                        {
-                                            worksheet.Cells[rowIndex + i, colIndex + j].Style.Numberformat.Format = "yyyy-MM-dd";
-                                        }
-                                        else
-                                        {
-                                            worksheet.Cells[rowIndex + i, colIndex + j].Style.Numberformat.Format = "yyyy-MM-dd HH:mm:ss";
-                                        }
-                                        
-                                    }
-                                    //else
-                                    //{
-                                    //    worksheet.Cells[rowIndex + i, colIndex + j].Value = dr[obj.Key];
-                                    //}
-                                  
+                                    worksheet.Cells[rowIndex + i, colIndex + j].Value = "";
+                                }
+                                else if (IsDynamicDateQtyColumn(obj.Key)
+                                    && decimal.TryParse(rawText, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal dayQtyDyn))
+                                {
+                                    worksheet.Cells[rowIndex + i, colIndex + j].Value = dayQtyDyn;
+                                }
+                                else if ((d.DataType == "decimal" || d.DataType == "int" || d.DataType == "bigint")
+                                    && decimal.TryParse(rawText, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal numVal))
+                                {
+                                    worksheet.Cells[rowIndex + i, colIndex + j].Value = numVal;
+                                }
+                                else if (d.DataType == "datetime" && dr[obj.Key] is DateTime d10)
+                                {
+                                    worksheet.Cells[rowIndex + i, colIndex + j].Value = d10;
+                                    if (d10.Hour == 0 && d10.Minute == 0 && d10.Second == 0)
+                                        worksheet.Cells[rowIndex + i, colIndex + j].Style.Numberformat.Format = "yyyy-MM-dd";
+                                    else
+                                        worksheet.Cells[rowIndex + i, colIndex + j].Style.Numberformat.Format = "yyyy-MM-dd HH:mm:ss";
                                 }
                                 else
                                 {
-                                    worksheet.Cells[rowIndex + i, colIndex + j].Value = dr[obj.Key].ToString();
+                                    worksheet.Cells[rowIndex + i, colIndex + j].Value = rawText;
                                 }
                             }
                         }
                         else
                         {
-                            worksheet.Cells[rowIndex + i, colIndex + j].Value = dr[obj.Key];
+                            // 动态日期列（如 09-18）常不在字典栏位中：尽量按数字写出
+                            if (IsDynamicDateQtyColumn(obj.Key)
+                                && dr[obj.Key] != null && dr[obj.Key] != DBNull.Value
+                                && decimal.TryParse(dr[obj.Key].ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal dynQty))
+                            {
+                                worksheet.Cells[rowIndex + i, colIndex + j].Value = dynQty;
+                            }
+                            else
+                            {
+                                worksheet.Cells[rowIndex + i, colIndex + j].Value = dr[obj.Key];
+                            }
 
                         }
                     
@@ -14719,6 +14817,22 @@ WHERE YearMonth=FORMAT(GETDATE(),'yyyyMM') and  ProcessID='P202106171344021'
             package.Dispose();
             return bytes;
         }
+
+        /// <summary>
+        /// 动态日期数量列（滚动日计划等右侧 MM-dd / MM-dd(周)）：导出时应写数字而非文本。
+        /// </summary>
+        private static bool IsDynamicDateQtyColumn(string columnName)
+        {
+            if (string.IsNullOrEmpty(columnName) || columnName.Length < 5)
+                return false;
+            // 09-18 或 09-18(Fri) / 09-18(五)
+            if (char.IsDigit(columnName[0]) && char.IsDigit(columnName[1])
+                && columnName[2] == '-'
+                && char.IsDigit(columnName[3]) && char.IsDigit(columnName[4]))
+                return true;
+            return false;
+        }
+
         public void ExportExcelOLD(DataTable dt)
         {
             //创建一个内存流
@@ -23354,6 +23468,19 @@ WHERE   A.ProcessPlanID IN (" + processPlanIDs + @") AND ISNULL(A.HasQty1,0)=0
                                     DataTable DtDic = SqlHelper.ExecuteDataTable(string.Format(@"SELECT * from  Dev_Dictionary A
   where A.[DictionaryID] IN({0})", dicID));
                                     DataRow[] drDic = DtDic.Select("DictionaryID=" + dicID);
+                                    // NoScheduling 有值（非空、非0、非false）时不插入/回写日计划
+                                    bool skipDayPlanByNoScheduling = false;
+                                    if (jObject.ContainsKey("NoScheduling") && jObject["NoScheduling"] != null
+                                        && jObject["NoScheduling"].Type != JTokenType.Null)
+                                    {
+                                        string noSchedVal = jObject["NoScheduling"].ToString().Trim();
+                                        if (!string.IsNullOrEmpty(noSchedVal)
+                                            && noSchedVal != "0"
+                                            && !noSchedVal.Equals("false", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            skipDayPlanByNoScheduling = true;
+                                        }
+                                    }
                                     for (int i = -1; i < 100; i++)
                                     {
                                         string day = string.Format("{0:MM-dd}dy", DateTime.Now.AddDays(i));
@@ -23388,8 +23515,8 @@ WHERE   A.ProcessPlanID IN (" + processPlanIDs + @") AND ISNULL(A.HasQty1,0)=0
                                                 //{
                                                 //    aPS_DayPlan.ExpectTime = aPS_DayPlan.PlanQty / aPS_ProcessPlan.Capacity;
                                                 //}
-                                                if (PlanQty > 0)
-                                                {//有数量则保存
+                                                if (!skipDayPlanByNoScheduling && PlanQty > 0)
+                                                {//有数量则保存（NoScheduling 有值时跳过）
                                                  //  if (aPS_DayPlan.DayPlanID == 0 || aPS_ProcessPlan.ProcessPlanID <= 0)
                                                     {//新增
 
@@ -23436,7 +23563,7 @@ AND B.PlanDay='{11}' AND ISNULL(B.WorkingTimesID,'')='{12}' and a.ProcessPlanID=
 
 
                                                 }
-                                                else if (PlanQty <= 0)
+                                                else if (!skipDayPlanByNoScheduling && PlanQty <= 0)
                                                 {//没数量，有id,则删除 UPDATE  APS_DayPlan  SET Status=-1 WHERE DayPlanID=" + aPS_DayPlan.DayPlanID+ @" and HasQty>0
                                                     stringBuilder.Append(@"  
                         delete from APS_DayPlan  WHERE ProcessPlanID=" + aPS_ProcessPlan.ProcessPlanID + " and planday='" + planDay + "' and ISNULL(WorkingTimesID,'')='" + wid + "' and isnull(HasQty,0)=0  ");
@@ -24254,9 +24381,17 @@ INSERT INTO [dbo].[APS_OrganizeWorkingTimesDetail]
            ,[WorkingTimesID]
            ,[OverTime]
            ,[WorkTime],RemainingHours)
-SELECT '{0}',{1},'{2}',1,'{3}','{4}',GETDATE(),CASE WHEN {5}=0 THEN A.TotalPeoples ELSE {5} END,{6},'{7}',{8},{9},{6}
- from Dev_Organize A
-  WHERE A.OrganizeID={1}
+SELECT '{0}',{1},'{2}',1,'{3}','{4}',GETDATE(),CASE WHEN {5}=0 THEN B.TotalPeoples ELSE {5} END,{6},'{7}',{8},{9},{6}
+ from APS_WorkingTimes A
+INNER JOIN DEV_ORGANIZE B ON {1}=B.OrganizeID
+  WHERE A.WorkingTimesID='{7}' and a.extend6 is null
+UNION ALL
+SELECT '{0}'+a.extend6,{1},'{2}',1,'{3}','{4}',GETDATE(),CASE WHEN {5}=0 THEN B.TotalPeoples ELSE {5} END,case when {6}=0 then 0 else A.TotalHour end,A.WorkingTimesID,case when {6}=0 then 0 else a.WorkHour end
+,case when {6}=0 then 0 else a.WorkHour end,case when {6}=0 then 0 else a.TotalHour end
+ from APS_WorkingTimes A
+INNER JOIN DEV_ORGANIZE B ON {1}=B.OrganizeID
+inner join APS_WorkingTimes C ON A.ParentWorkingTimesID=C.WorkingTimesID and C.extend6='-1'
+  WHERE A.ParentWorkingTimesID='{7}' and a.extend6<>''
  
                                 ", StringHelper.GenerateStringID(), obj.OrganizeID, obj.StartDate, dev_Account.Account, dev_Account.Name
                                 , obj2.Peoples.GetValueOrDefault(), obj2.H1.GetValueOrDefault() + obj2.H2.GetValueOrDefault(), obj2.WorkingTimesID, obj2.H2.GetValueOrDefault(0), obj2.H1.GetValueOrDefault(0)));

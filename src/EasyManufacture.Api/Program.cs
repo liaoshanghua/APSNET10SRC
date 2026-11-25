@@ -73,6 +73,8 @@ try
     builder.Services.AddScoped<IRequestBodyAccessor, RequestBodyAccessor>();
     builder.Services.AddEasyManufactureInfrastructure(builder.Configuration);
 
+    builder.Services.AddHttpClient("WeComWebhook");
+    builder.Services.AddHostedService<ApsSqlAgentJobAlertHostedService>();
     if (OperatingSystem.IsWindows())
         builder.Services.AddHostedService<ApsTrayIconHostedService>();
 

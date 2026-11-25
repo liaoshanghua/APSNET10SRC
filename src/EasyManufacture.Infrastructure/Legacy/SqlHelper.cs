@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Data;
 using System.Xml;
 using Microsoft.Data.SqlClient;
@@ -337,9 +337,10 @@ namespace EasyManufacture.Infrastructure.Legacy
                         await command.ExecuteNonQueryAsync();
                     }
                 }
-                catch (Exception ex)
+                catch (Exception)
                 {
-                     
+                    // 必须抛出，否则调用方 try/catch / await 永远捕不到（如接口下载后执行 ThreadGroup 存过程）
+                    throw;
                 }
                 finally
                 {

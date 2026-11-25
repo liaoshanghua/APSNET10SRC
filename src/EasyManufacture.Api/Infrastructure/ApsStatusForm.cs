@@ -86,6 +86,14 @@ internal sealed class ApsStatusForm : Form
         };
         btnDb.Click += (_, _) => ApsDatabaseRestoreForm.ShowRestoreDialog(this);
 
+        var btnJobAlert = new Button
+        {
+            Text = "作业告警",
+            Location = new Point(288, 144),
+            Size = new Size(116, 32)
+        };
+        btnJobAlert.Click += (_, _) => ApsSqlAgentJobAlertForm.ShowAlertDialog(this);
+
         var btnHide = new Button
         {
             Text = "最小化到托盘",
@@ -108,6 +116,7 @@ internal sealed class ApsStatusForm : Form
         Controls.Add(btnConsole);
         Controls.Add(btnDisableAutoStart);
         Controls.Add(btnDb);
+        Controls.Add(btnJobAlert);
         Controls.Add(btnHide);
         Controls.Add(btnExit);
     }

@@ -19,3 +19,30 @@ appsettings.json 编辑说明（JSON 格式）
    - 由程序按安装目录 + 机器指纹自动登记，改 appsettings 无法增加套数
    - 查看: /APSAPI/GetRegister
    - 注册: /APSAPI/SeRegister?ssn=授权密钥（每个目录各自一份 register.ini）
+
+6. 还原/清空库维护密码（必填）
+   点击托盘「还原/清空库」会先弹出密码框，密码不对则打不开窗口。
+   "DatabaseMaintenance": { "Password": "你的维护密码" }
+
+7. 托盘启动后是否隐藏黑色控制台（默认隐藏）
+   双击 APS-启动.bat 后窗口消失、只剩托盘时，可在 appsettings.json 增加：
+   "Tray": { "HideConsoleOnStart": false }
+
+8. SQL Agent 作业失败 / 存储过程超时推企业微信
+   托盘 / 状态窗点「作业告警」，确认项目名称后点「保存并启用」。
+   作业失败、以及当前库中存储过程运行超过 10 分钟仍未结束，都会推送。
+   项目名取组织表 Dev_Organize 中 OrganizeTypeID=2 且启用的第一条 OrganizeName（可手改）。
+   「发送测试」可验证群消息。配置文件：wecom-job-alert.json
+
+9. 账号密码 AES 加密（可选，不配则完全不处理）
+   仅当 appsettings.json 配置齐全时才会加密：
+   "AccountSecurity": {
+     "Enabled": true,
+     "MigrateOnStartup": true,
+     "AesKey": "0123456789ABCDEF",
+     "AesIV":  "FEDCBA9876543210"
+   }
+   要求：Enabled=true，且 AesKey、AesIV 各恰好 16 个字符。
+   首次启动会把库里明文密码批量改成 AES Base64（无 AES: 前缀）；已是密文的不再改；历史带 AES: 的会去掉前缀重写；MD5 无法启动转换。
+   未配置或 Enabled=false：登录/改密保持原明文逻辑，不做任何加密。
+   多台 APS 连同一库时密钥必须一致。

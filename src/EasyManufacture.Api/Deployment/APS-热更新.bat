@@ -58,7 +58,7 @@ if not exist "%~dp0Apply-ApsHotUpdate.ps1" (
 
 
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Apply-ApsHotUpdate.ps1" -InstallDir "%~dp0." %*
+%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Apply-ApsHotUpdate.ps1" -InstallDir "%~dp0." %*
 
 set ERR=!ERRORLEVEL!
 

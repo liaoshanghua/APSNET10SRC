@@ -894,7 +894,16 @@ where A.DictionaryID=" + dictionaryID + " AND A.IsSelect=1 ORDER BY A.FieldIndex
                                     }
 
                                     // 先记下输入顺序；最终与字典 SortType / 前端 sort 拼接时再放到最前
-                                    if (!string.IsNullOrEmpty(orderByValues))
+                                    // 仅「字典已配置为查询条件」(IsQuery=1) 的多值才保序；链接参数（如 WorkOrderTypeID）只筛选不改排序
+                                    // ProcessPartName / ParamsLabel 只筛选，不进保序 ORDER BY
+                                    bool isConfiguredQuery =
+                                        dr["IsQuery"] != DBNull.Value
+                                        && (dr["IsQuery"].ToString() == "1"
+                                            || string.Equals(dr["IsQuery"].ToString(), "true", StringComparison.OrdinalIgnoreCase));
+                                    if (!string.IsNullOrEmpty(orderByValues)
+                                        && isConfiguredQuery
+                                        && !string.Equals(parameterName, "ProcessPartName", StringComparison.OrdinalIgnoreCase)
+                                        && !string.Equals(parameterName, "ParamsLabel", StringComparison.OrdinalIgnoreCase))
                                     {
                                         string orderExpr = "ISNULL((SELECT TOP 1 Seq FROM (VALUES "
                                             + orderByValues.TrimEnd(',')

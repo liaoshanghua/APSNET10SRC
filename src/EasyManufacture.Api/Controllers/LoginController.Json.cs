@@ -33,6 +33,9 @@ public partial class LoginController
                 ClearLoginState();
             }
 
+            var isWeakPwd = ok && devAccount != null
+                && IsWeakPassword(ResolvePlainPasswordForStrengthCheck(devAccount));
+
             return new JsonResult(new
             {
                 msg,
@@ -40,12 +43,13 @@ public partial class LoginController
                 Account = devAccount?.Account ?? "",
                 Name = devAccount?.Name ?? "",
                 token,
-                dev_Account = devAccount
+                dev_Account = devAccount,
+                IsWeakPwd = isWeakPwd
             });
         }
         catch (Exception ex)
         {
-            return new JsonResult(new { msg = ex.Message, result = false, token });
+            return new JsonResult(new { msg = ex.Message, result = false, token, IsWeakPwd = false });
         }
     }
 }

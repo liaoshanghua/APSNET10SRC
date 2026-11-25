@@ -93,9 +93,9 @@ SELECT OrganizeID FROM Dev_Organize WHERE OrganizeIDs LIKE '%${orgId}$%'");
         var dtAccount = SqlHelper.ExecuteDataset($"""
             SELECT * FROM V_Dev_Account WHERE Account = '{Escape(account.Account)}';
             SELECT STUFF((
-                SELECT N',' + T.OrganizeName
+                SELECT N',' + T.GroupName
                 FROM (
-                    SELECT DISTINCT B.OrganizeID, B.OrganizeName
+                    SELECT DISTINCT B.OrganizeID, B.GroupName
                     FROM [dbo].[Dev_OrganizeManger] A
                     INNER JOIN [dbo].[Dev_Organize] B ON A.OrganizeID = B.OrganizeID
                     WHERE A.Account = '{Escape(account.Account)}'

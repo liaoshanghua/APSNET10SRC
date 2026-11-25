@@ -1,3 +1,4 @@
+using EasyManufacture.Application.Security;
 using EasyManufacture.Core.ConfigTable;
 using EasyManufacture.Entitys;
 using EasyManufacture.Licence;
@@ -462,12 +463,12 @@ WHERE  ENDDATE >= GETDATE()
        AND StartDate <= @d2 
 
 ");
-                                if (dtHoliday.Tables[0].Rows.Count > 0)
+                                if (AppInfo.HideHolidayColumn && dtHoliday.Tables[0].Rows.Count > 0)
                                 {
                                     
                                     dateTime2 = dateTime2.AddDays(int.Parse(dtHoliday.Tables[0].Rows[0][0].ToString()));
                                 }
-                           
+                            
                                 // 创建对应的 CultureInfo
                                 CultureInfo culture = new CultureInfo(lang);
 
@@ -545,7 +546,7 @@ WHERE  ENDDATE >= GETDATE()
                                         obj.routerName = false;
                                         obj.cellStyle = true;
                                         obj.prop2 = string.Format("{0:MM-dd}dy2", dateTime1);
-                                        if (dtHoliday.Tables[1].Select($"StartDate<='{dateTime1}' and enddate>='{dateTime1}'").Length > 0)
+                                        if (AppInfo.HideHolidayColumn && dtHoliday.Tables[1].Select($"StartDate<='{dateTime1}' and enddate>='{dateTime1}'").Length > 0)
                                         {
                                             obj.visible = false;
                                             obj.width = "0";
@@ -2826,6 +2827,11 @@ WHERE DictionaryID={dicID}");
                     msg = "当前的ID：" + dicID + "未找到记录";
                     isAllOK = false;
                     return false;
+                }
+                // 账号字典（如 ID=3007 / Dev_Account）：保存前对明文 Pwd 做 AES（仅 AccountSecurity 已配置时）
+                if (AccountDictionaryHelper.IsAccountDictionary(dicID, dev_Dictionary.TabelName, dev_Dictionary.ObjectName))
+                {
+                    EasyManufacture.Application.Security.AesPasswordHelper.EncryptPwdFieldIfNeeded(jObject);
                 }
                 if (dev_Dictionary.ObjectName != dev_Dictionary.TabelName)
                 {//对象名和表名不一致，则需要找数据表本身的配置

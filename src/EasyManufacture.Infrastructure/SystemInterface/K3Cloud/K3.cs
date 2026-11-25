@@ -1,16 +1,17 @@
 using EasyManufacture.Entitys;
 using EasyManufacture.Infrastructure.Legacy;
 using EasyManufacture.Licence;
-using Kingdee.CDP.WebApi.SDK;
 using Newtonsoft.Json;
 using System.Data;
 
 namespace EasyManufacture.Infrastructure.SystemInterface.K3Cloud;
 
-/// <summary>金蝶云星空 K3Cloud API（旧 EasyManufacture.Core.SystemInterface.K3Cloud.K3）。</summary>
+/// <summary>
+/// 金蝶云星空 WebAPI（旧 EasyManufacture.Core.SystemInterface.K3Cloud.K3）。
+/// Net10 使用 HttpClient 实现，不再引用 Framework 版 Kingdee.CDP.WebApi.SDK（会缺 System.Web.HttpException）。
+/// </summary>
 public static class K3
 {
-    private static readonly K3CloudApi Client = new();
     private static readonly SystemLog SystemLog = new();
 
     public class KingdeeResponse
@@ -68,8 +69,7 @@ public static class K3
         if (dt.Rows.Count == 0)
         {
             var payload = GenerateJsonString(items);
-            EnsureClientInitialized();
-            var jsonString = Client.Save("STK_TransferDirect", payload);
+            var jsonString = K3CloudHttp.Save("STK_TransferDirect", payload);
             response = JsonConvert.DeserializeObject<KingdeeResponse>(jsonString)
                        ?? new KingdeeResponse();
         }
@@ -101,21 +101,22 @@ public static class K3
         return response;
     }
 
-    /// <summary>工单自动开工（旧 ToStart），orderNos 格式：'MO001','MO002'。</summary>
+    /// <summary>
+    /// 工单下达（方法名沿用旧站 ToStart；金蝶 op 为 ToRelease）。
+    /// orderNos 格式：'MO001','MO002'。
+    /// </summary>
     public static KingdeeResponse ToStart(string orderNos)
     {
         if (string.IsNullOrEmpty(orderNos))
         {
-            SystemLog.SaveLog(SystemLog.SystemLogType.接口推送失败, "EK开工工单失败：没有可开工的工单", null, null);
+            SystemLog.SaveLog(SystemLog.SystemLogType.接口推送失败, "开工工单失败：没有可开工的工单", null, null);
             return FailedResponse("没有可开工的工单");
         }
 
-        EnsureClientInitialized();
-        var jsonString = Client.ExcuteOperation(
-            "PRD_MO",
-            "ToStart",
-            "{\"CreateOrgId\":0,\"Numbers\":[" + orderNos +
-            "],\"Ids\":\"\",\"PkEntryIds\":[],\"UseOrgId\":0,\"NetworkCtrl\":\"\",\"IgnoreInterationFlag\":\"\"}");
+        // 与旧站一致：方法名 ToStart，实际 ExcuteOperation opNumber=ToRelease（下达）
+        var data = "{\"CreateOrgId\":0,\"Numbers\":[" + orderNos +
+                   "],\"Ids\":\"\",\"PkEntryIds\":[],\"UseOrgId\":0,\"NetworkCtrl\":\"\",\"IgnoreInterationFlag\":\"\"}";
+        var jsonString = K3CloudHttp.ExcuteOperation("PRD_MO", "ToRelease", data);
 
         var response = JsonConvert.DeserializeObject<KingdeeResponse>(jsonString) ?? new KingdeeResponse();
         var status = response.Result?.ResponseStatus;
@@ -125,7 +126,7 @@ public static class K3
         if (!status.IsSuccess)
         {
             var errJson = JsonConvert.SerializeObject(status.Errors);
-            SystemLog.SaveLog(SystemLog.SystemLogType.接口推送失败, "EK开工工单失败：" + errJson, null, null);
+            SystemLog.SaveLog(SystemLog.SystemLogType.接口推送失败, "下达工单失败：" + errJson, null, null);
             SqlHelper.ExecuteNonQuery($"""
                 UPDATE APS_Order
                 SET Extend10='{StringHelper.ReplaceSQL(errJson)}', Extend11='失败'
@@ -136,12 +137,12 @@ public static class K3
         {
             SqlHelper.ExecuteNonQuery($"""
                 UPDATE APS_Order
-                SET Extend4='开工', Extend10='', Extend11='成功'
+                SET Extend4='下达', Extend10='', Extend11='成功'
                 WHERE ORDERNO IN({orderNos})
                 """);
             SystemLog.SaveLog(
                 SystemLog.SystemLogType.接口推送,
-                "EK开工工单成功：" + JsonConvert.SerializeObject(status.SuccessMessages),
+                "下达工单成功：" + JsonConvert.SerializeObject(status.SuccessMessages),
                 null,
                 null);
         }
@@ -162,20 +163,6 @@ public static class K3
                 }
             }
         };
-
-    private static void EnsureClientInitialized()
-    {
-        var cfg = LicenceRuntime.Configuration;
-        var acctId = cfg["App:X-KDApi-AcctID"] ?? cfg["X-KDApi-AcctID"] ?? "";
-        var appId = cfg["App:X-KDApi-AppID"] ?? cfg["X-KDApi-AppID"] ?? "";
-        var appSec = cfg["App:X-KDApi-AppSec"] ?? cfg["X-KDApi-AppSec"] ?? "";
-        var userName = V_Dev_Account.GetDev_Account()?.Account
-                       ?? cfg["App:X-KDApi-UserName"]
-                       ?? cfg["X-KDApi-UserName"]
-                       ?? "administrator";
-
-        Client.InitClient(acctId, appId, appSec, userName, 2052);
-    }
 
     private static string GenerateJsonString(List<BillEntryItem> items)
     {

@@ -1,4 +1,6 @@
-# 为 Deployment / 发布目录中的 .bat、.ps1 写入 UTF-8 BOM，避免 CMD 中文乱码
+﻿# Encoding for publish/Deployment:
+#   .ps1  -> UTF-8 with BOM (PowerShell 5.1 parses Chinese reliably)
+#   .bat  -> UTF-8 WITHOUT BOM (BOM makes CMD eat first char: powershell -> owershell)
 param(
     [Parameter(Mandatory = $true)]
     [string] $TargetDir
@@ -8,16 +10,22 @@ $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath $TargetDir)) { return }
 
 $utf8Bom = New-Object System.Text.UTF8Encoding $true
-$count = 0
+$utf8NoBom = New-Object System.Text.UTF8Encoding $false
+$psCount = 0
+$batCount = 0
 
-Get-ChildItem -LiteralPath $TargetDir -File -Include '*.bat', '*.ps1' -Recurse -ErrorAction SilentlyContinue |
+Get-ChildItem -LiteralPath $TargetDir -File -Recurse -ErrorAction SilentlyContinue |
+    Where-Object { $_.Extension -in '.ps1', '.bat' } |
     ForEach-Object {
-        $text = [System.IO.File]::ReadAllText($_.FullName)
-        if ($text.Length -gt 0 -and [int][char]$text[0] -eq 0xFEFF) { return }
-        [System.IO.File]::WriteAllText($_.FullName, $text.TrimStart([char]0xFEFF), $utf8Bom)
-        $count++
+        $text = [System.IO.File]::ReadAllText($_.FullName).TrimStart([char]0xFEFF)
+        if ($_.Extension -eq '.ps1') {
+            [System.IO.File]::WriteAllText($_.FullName, $text, $utf8Bom)
+            $psCount++
+        }
+        else {
+            [System.IO.File]::WriteAllText($_.FullName, $text, $utf8NoBom)
+            $batCount++
+        }
     }
 
-if ($count -gt 0) {
-    Write-Host "UTF-8 BOM: $count file(s) in $TargetDir"
-}
+Write-Host ("Encoding normalized: {0} .ps1 (BOM), {1} .bat (no BOM) in {2}" -f $psCount, $batCount, $TargetDir)

@@ -51,8 +51,36 @@ internal static class ApsDatabaseRestoreService
         return (builder.DataSource, builder.InitialCatalog);
     }
 
-    public static IReadOnlyList<string> TruncatePrefixTables()
+    public static string ReadConfiguredMaintenancePassword()
     {
+        if (!File.Exists(AppSettingsPath))
+            throw new FileNotFoundException("找不到 appsettings.json", AppSettingsPath);
+
+        using var doc = JsonDocument.Parse(File.ReadAllText(AppSettingsPath));
+        if (!doc.RootElement.TryGetProperty("DatabaseMaintenance", out var section)
+            || !section.TryGetProperty("Password", out var pwdEl))
+        {
+            throw new InvalidOperationException("未配置 DatabaseMaintenance:Password。请在 appsettings.json 中设置维护密码。");
+        }
+
+        var pwd = pwdEl.GetString();
+        if (string.IsNullOrWhiteSpace(pwd))
+            throw new InvalidOperationException("未配置 DatabaseMaintenance:Password。请在 appsettings.json 中设置维护密码。");
+
+        return pwd;
+    }
+
+    public static void EnsureMaintenancePassword(string inputPassword)
+    {
+        var configured = ReadConfiguredMaintenancePassword();
+        if (!string.Equals(inputPassword, configured, StringComparison.Ordinal))
+            throw new InvalidOperationException("维护密码错误，已拒绝操作。");
+    }
+
+    public static IReadOnlyList<string> TruncatePrefixTables(string maintenancePassword)
+    {
+        EnsureMaintenancePassword(maintenancePassword);
+
         var connectionString = ReadConnectionString();
         if (!File.Exists(TruncateProcScriptPath))
             throw new FileNotFoundException("找不到清空表 SQL 脚本", TruncateProcScriptPath);
@@ -62,10 +90,30 @@ internal static class ApsDatabaseRestoreService
 
         using var conn = new SqlConnection(connectionString);
         conn.Open();
-        using var cmd = new SqlCommand("EXEC dbo.P_APS_TruncateCoreTablesAfterRestore", conn)
+        using (var sync = new SqlCommand(@"
+IF OBJECT_ID(N'dbo.APS_DatabaseMaintenance', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.APS_DatabaseMaintenance (
+        Id int NOT NULL CONSTRAINT PK_APS_DatabaseMaintenance PRIMARY KEY,
+        PasswordHash varbinary(32) NOT NULL
+    );
+    INSERT dbo.APS_DatabaseMaintenance (Id, PasswordHash) VALUES (1, 0x0);
+END
+IF EXISTS (SELECT 1 FROM dbo.APS_DatabaseMaintenance WHERE Id = 1)
+    UPDATE dbo.APS_DatabaseMaintenance SET PasswordHash = HASHBYTES('SHA2_256', @pwd) WHERE Id = 1;
+ELSE
+    INSERT dbo.APS_DatabaseMaintenance (Id, PasswordHash) VALUES (1, HASHBYTES('SHA2_256', @pwd));
+", conn))
+        {
+            sync.Parameters.AddWithValue("@pwd", maintenancePassword);
+            sync.ExecuteNonQuery();
+        }
+
+        using var cmd = new SqlCommand("EXEC dbo.P_APS_TruncateCoreTablesAfterRestore @ConfirmPassword=@pwd", conn)
         {
             CommandTimeout = 0
         };
+        cmd.Parameters.AddWithValue("@pwd", maintenancePassword);
         using var reader = cmd.ExecuteReader();
         var list = new List<string>();
         while (reader.Read())
@@ -73,8 +121,10 @@ internal static class ApsDatabaseRestoreService
         return list;
     }
 
-    public static void LaunchRestoreScript(string backupPath, bool truncateAfterRestore)
+    public static void LaunchRestoreScript(string backupPath, bool truncateAfterRestore, string maintenancePassword)
     {
+        EnsureMaintenancePassword(maintenancePassword);
+
         if (!File.Exists(RestoreScriptPath))
             throw new FileNotFoundException("找不到还原脚本", RestoreScriptPath);
 
@@ -91,6 +141,7 @@ internal static class ApsDatabaseRestoreService
             "-BackupPath", Quote(backupPath),
             "-AppSettingsPath", Quote(AppSettingsPath),
             "-TruncateProcScript", Quote(TruncateProcScriptPath),
+            "-MaintenancePassword", Quote(maintenancePassword),
             "-Confirm"
         };
         if (!truncateAfterRestore)

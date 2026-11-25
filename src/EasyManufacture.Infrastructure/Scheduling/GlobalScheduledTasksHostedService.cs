@@ -18,6 +18,7 @@ public sealed class GlobalScheduledTasksHostedService : BackgroundService
     private readonly IsgoPdfScheduledJob _isgoJob;
     private readonly WeChatWebhookPushJob _weChatJob;
     private readonly DingTalkWebhookPushJob _dingTalkJob;
+    private readonly FeishuWebhookPushJob _feishuJob;
     private readonly EkMoStartJob _ekJob;
     private readonly SapInterfaceSyncJob _sapJob;
     private readonly GlobalLegacyPushTypeJob _legacyJob;
@@ -29,6 +30,7 @@ public sealed class GlobalScheduledTasksHostedService : BackgroundService
         IsgoPdfScheduledJob isgoJob,
         WeChatWebhookPushJob weChatJob,
         DingTalkWebhookPushJob dingTalkJob,
+        FeishuWebhookPushJob feishuJob,
         EkMoStartJob ekJob,
         SapInterfaceSyncJob sapJob,
         GlobalLegacyPushTypeJob legacyJob)
@@ -39,6 +41,7 @@ public sealed class GlobalScheduledTasksHostedService : BackgroundService
         _isgoJob = isgoJob;
         _weChatJob = weChatJob;
         _dingTalkJob = dingTalkJob;
+        _feishuJob = feishuJob;
         _ekJob = ekJob;
         _sapJob = sapJob;
         _legacyJob = legacyJob;
@@ -55,8 +58,8 @@ public sealed class GlobalScheduledTasksHostedService : BackgroundService
         var loops = new List<Task> { RegisterSapSyncLoop(stoppingToken) };
 
         var pushType = AppInfo.PushType?.Trim() ?? string.Empty;
-        _logger.LogInformation("启动 Global 定时任务，PushType={PushType}, WX={Wx}, DingTalk={DingTalk}",
-            pushType, AppInfo.WX, AppInfo.DingTalk);
+        _logger.LogInformation("启动 Global 定时任务，PushType={PushType}, WX={Wx}, DingTalk={DingTalk}, Feishu={Feishu}",
+            pushType, AppInfo.WX, AppInfo.DingTalk, AppInfo.Feishu);
 
         switch (pushType)
         {
@@ -118,6 +121,9 @@ public sealed class GlobalScheduledTasksHostedService : BackgroundService
 
         if (AppInfo.DingTalk)
             loops.Add(DingTalkLoop(stoppingToken));
+
+        if (AppInfo.Feishu)
+            loops.Add(FeishuLoop(stoppingToken));
 
         await Task.WhenAll(loops).ConfigureAwait(false);
     }
@@ -210,6 +216,19 @@ public sealed class GlobalScheduledTasksHostedService : BackgroundService
             runImmediately: false,
             guard,
             token => _dingTalkJob.RunAsync(token),
+            _logger,
+            ct);
+    }
+
+    private Task FeishuLoop(CancellationToken ct)
+    {
+        var guard = new OverlappingExecutionGuard();
+        return PeriodicTaskLoop.RunAsync(
+            "飞书群机器人",
+            TimeSpan.FromMinutes(1),
+            runImmediately: false,
+            guard,
+            token => _feishuJob.RunAsync(token),
             _logger,
             ct);
     }

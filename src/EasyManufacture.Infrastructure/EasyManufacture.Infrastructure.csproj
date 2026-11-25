@@ -1,4 +1,4 @@
-﻿<!-- EasyManufacture.Infrastructure：数据访问、APS Legacy、第三方接口（SAP/金蝶/Redis 等） -->
+<!-- EasyManufacture.Infrastructure：数据访问、APS Legacy、第三方接口（SAP/金蝶/Redis 等） -->
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- 项目引用：打包时自动转为 NuGet 包依赖（Domain / Application / Licence 均需先 pack） -->
   <ItemGroup>
@@ -34,15 +34,10 @@
       <HintPath>..\..\libs\SAP\sapnco_utils.dll</HintPath>
       <Private>true</Private>
     </Reference>
-    <Reference Include="Kingdee.CDP.WebApi.SDK">
-      <HintPath>..\..\libs\Kingdee\Kingdee.CDP.WebApi.SDK.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
   </ItemGroup>
-  <!-- 打包时随 NuGet 分发 SAP / 金蝶 原生 DLL（运行时由 Reference Private 复制，勿再 CopyToOutputDirectory 以免发布重复） -->
+  <!-- 打包时随 NuGet 分发 SAP 原生 DLL（金蝶已改 HttpClient，不再分发 Kingdee.CDP.WebApi.SDK） -->
   <ItemGroup>
     <None Include="..\..\libs\SAP\*.dll" Pack="true" PackagePath="lib\$(TargetFramework)" Link="%(Filename)%(Extension)" Visible="false" />
-    <None Include="..\..\libs\Kingdee\*.dll" Pack="true" PackagePath="lib\$(TargetFramework)" Link="%(Filename)%(Extension)" Visible="false" />
   </ItemGroup>
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

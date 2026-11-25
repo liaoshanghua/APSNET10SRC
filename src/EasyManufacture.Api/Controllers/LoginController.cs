@@ -68,12 +68,21 @@ public partial class LoginController : ControllerBase
                 if (IsExplicitLoginAttempt())
                     ClearLoginState();
 
-                var (ok, loginMsg, loginAccount) = await _licenceLogin.LoginCheckAsync(
-                    HttpContext, _body.BodyJson, cancellationToken: cancellationToken);
-                result = ok;
-                msg = loginMsg;
-                if (loginAccount != null)
-                    devAccount = loginAccount;
+                // 刷新：只有 Header token、无账号密码 → 跳过 LoginCheck（避免误报「账号不能为空」）
+                if (HasHeaderToken() && !IsExplicitLoginAttempt() && !HasAccountInRequest())
+                {
+                    result = false;
+                    msg = "";
+                }
+                else
+                {
+                    var (ok, loginMsg, loginAccount) = await _licenceLogin.LoginCheckAsync(
+                        HttpContext, _body.BodyJson, cancellationToken: cancellationToken);
+                    result = ok;
+                    msg = loginMsg;
+                    if (loginAccount != null)
+                        devAccount = loginAccount;
+                }
             }
             else
             {
@@ -86,8 +95,8 @@ public partial class LoginController : ControllerBase
             if (devAccount != null)
                 token = DesCrypto.Encrypt(devAccount.Account);
 
-            // 旧站更新：LoginCheck 失败且未启用 XBLoginCheck 时清空 Session
-            if (!result && !AppInfo.XBLoginCheck)
+            // 仅「显式账号密码」登录失败才清 Session
+            if (!result && !AppInfo.XBLoginCheck && IsExplicitLoginAttempt())
             {
                 ClearLoginState();
                 devAccount = null;
@@ -143,6 +152,31 @@ public partial class LoginController : ControllerBase
         return !LoginFormHelper.IsMissingPassword(pwd);
     }
 
+    private bool HasAccountInRequest()
+    {
+        if (!LoginFormHelper.TryReadLoginForm(HttpContext.Request, _body.BodyJson, out var account, out _))
+            return false;
+        return !string.IsNullOrWhiteSpace(account);
+    }
+
+    private bool HasHeaderToken()
+    {
+        foreach (var name in new[] { "token", "Token", "X-Token" })
+        {
+            if (Request.Headers.TryGetValue(name, out var values)
+                && !string.IsNullOrWhiteSpace(values.FirstOrDefault()))
+                return true;
+        }
+
+        if (Request.Headers.TryGetValue("Authorization", out var auth)
+            && auth.FirstOrDefault() is { } a
+            && a.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+            && a.Length > "Bearer ".Length)
+            return true;
+
+        return false;
+    }
+
     private async Task<string> BuildCheckAccountSuccessJsonAsync(
         V_Dev_Account devAccount,
         CancellationToken cancellationToken)
@@ -167,6 +201,8 @@ public partial class LoginController : ControllerBase
         V_Dev_Account.SetDev_Account(HttpContext, devAccount);
         HttpContext.Session.SetString(AuthTokenResolver.SessionAccountKey, devAccount.Account);
 
+        var isWeakPwd = IsWeakPassword(ResolvePlainPasswordForStrengthCheck(devAccount));
+
         return JsonConvert.SerializeObject(new
         {
             msg = "成功",
@@ -179,8 +215,52 @@ public partial class LoginController : ControllerBase
             ValidityDate = _jdRegister.ValidityDate,
             IsChangePwd = enriched.IsChangePwd,
             IsUpLoadAvatar = enriched.IsUpLoadAvatar,
-            AvatarURL = enriched.AvatarUrl
+            AvatarURL = enriched.AvatarUrl,
+            IsWeakPwd = isWeakPwd
         });
+    }
+
+    /// <summary>
+    /// 弱密码：长度 &lt; 6，或未同时包含字母与数字 → true；否则 false。
+    /// 拿不到明文时返回 false（避免 Session 刷新误弹）。
+    /// </summary>
+    private static bool IsWeakPassword(string? plainPwd)
+    {
+        if (string.IsNullOrEmpty(plainPwd))
+            return false;
+        if (plainPwd.Length < 6)
+            return true;
+
+        var hasLetter = false;
+        var hasDigit = false;
+        foreach (var c in plainPwd)
+        {
+            if (char.IsLetter(c))
+                hasLetter = true;
+            else if (char.IsDigit(c))
+                hasDigit = true;
+            if (hasLetter && hasDigit)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>优先用本次提交的明文；否则从库中 AES/明文还原；MD5 无法还原则返回 null。</summary>
+    private string? ResolvePlainPasswordForStrengthCheck(V_Dev_Account account)
+    {
+        if (LoginFormHelper.TryReadLoginForm(HttpContext.Request, _body.BodyJson, out _, out var pwd)
+            && !LoginFormHelper.IsMissingPassword(pwd))
+            return pwd;
+
+        var stored = account.Pwd;
+        if (string.IsNullOrEmpty(stored))
+            return null;
+        if (AesPasswordHelper.IsAesCipher(stored))
+            return AesPasswordHelper.TryDecrypt(stored);
+        if (Md5Helper.IsMd5Hash(stored))
+            return null;
+        return stored;
     }
 
     private static string SerializeFail(string msg, string? token) =>

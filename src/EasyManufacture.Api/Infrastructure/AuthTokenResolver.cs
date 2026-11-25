@@ -6,7 +6,8 @@ using Newtonsoft.Json.Linq;
 namespace EasyManufacture.Api.Infrastructure;
 
 /// <summary>
-/// 与旧 <c>BaseController.OnAuthorization</c> 相同的凭证来源与顺序（并补充 Vue 常用 token Cookie / Authorization）。
+/// 登录凭证解析。DES 账号 token 只认 Header（token/Token/X-Token、Bearer）与 token Cookie；
+/// 不从 Form / Body 取 token。Form/Body 仅可读 CurrentAccount。
 /// </summary>
 public static class AuthTokenResolver
 {
@@ -16,7 +17,7 @@ public static class AuthTokenResolver
 
     private static readonly string[] LegacyAppCodeCookieNames = ["ISGO", "E01"];
 
-    /// <summary>凭证来源（顺序与旧站 OnAuthorization 一致）。</summary>
+    /// <summary>凭证来源。</summary>
     public enum CredentialSource
     {
         AppCodeCookie,
@@ -31,8 +32,7 @@ public static class AuthTokenResolver
     public readonly record struct Credential(string Raw, CredentialSource Source);
 
     /// <summary>
-    /// 收集候选凭证。跨域 Vue（如 localhost:9528）通常只带 Header token，故优先 Header / token Cookie，
-    /// 再按旧站顺序尝试 AppCode Cookie、Form、Body、Query。
+    /// 收集候选凭证：优先 Header token / token Cookie，再 AppCode Cookie、Form/Body 的 CurrentAccount、Query。
     /// </summary>
     public static IReadOnlyList<Credential> CollectCredentials(
         HttpRequest request,
@@ -143,7 +143,9 @@ public static class AuthTokenResolver
         }
     }
 
-    /// <summary>旧站 Request.Form[0]：第一个表单字段里可能是 JSON，含 CurrentAccount。</summary>
+    /// <summary>
+    /// Form 中 JSON 的 CurrentAccount；跳过名为 token 的字段（token 只认 Header）。
+    /// </summary>
     private static string? ReadCurrentAccountFromForm(HttpRequest request)
     {
         if (!request.HasFormContentType || request.Form.Count == 0)
@@ -151,6 +153,10 @@ public static class AuthTokenResolver
 
         foreach (var key in request.Form.Keys)
         {
+            if (string.IsNullOrEmpty(key)
+                || key.Equals("token", StringComparison.OrdinalIgnoreCase))
+                continue;
+
             var text = request.Form[key].ToString();
             if (string.IsNullOrWhiteSpace(text))
                 continue;
@@ -163,6 +169,7 @@ public static class AuthTokenResolver
         return null;
     }
 
+    /// <summary>Body JSON 的 CurrentAccount；不读 token 字段。</summary>
     private static string? ReadCurrentAccountFromBody(string? bodyJson)
     {
         if (string.IsNullOrWhiteSpace(bodyJson))
@@ -200,8 +207,8 @@ public static class AuthTokenResolver
             if (!text.TrimStart().StartsWith('{') && !text.TrimStart().StartsWith('['))
                 return null;
 
-            var token = Newtonsoft.Json.JsonConvert.DeserializeObject(text);
-            switch (token)
+            var parsed = Newtonsoft.Json.JsonConvert.DeserializeObject(text);
+            switch (parsed)
             {
                 case JObject jo when jo["CurrentAccount"] != null:
                     return jo["CurrentAccount"]!.ToString();

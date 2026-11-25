@@ -11,6 +11,7 @@ using System.Collections.Specialized;
 using System.Data;
 using Microsoft.Data.SqlClient;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -241,7 +242,8 @@ WHERE datepart(hour,getdate())>=StartHour and datepart(hour,getdate())<EndHour
                                         }
                                         else
                                         {
-                                            systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据, "分组" + ThreadGroup + "已经执行开始,剩余:" + threadList.Where(m => m.IsRuning == true).ToJsonLegacy(), null, null);
+                                            // 降噪：ToJsonLegacy 整表线程列表，单条过大
+                                            // systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据, "分组" + ThreadGroup + "已经执行开始,剩余:" + threadList.Where(m => m.IsRuning == true).ToJsonLegacy(), null, null);
                                         }
                                     }
                                 }
@@ -729,51 +731,48 @@ WHERE datepart(hour,getdate())>=StartHour and datepart(hour,getdate())<EndHour
                                         response = (HttpWebResponse)request.GetResponse();
                                         // lock (token)
                                         {
-                                            using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+                                            // 按真实编码读响应（含德文 ä 等），勿写死 UTF-8
+                                            res = ReadHttpResponseText(response);
+                                            JObject jObject = JsonConvert.DeserializeObject(res) as JObject;
+                                            string outputParameterName = row1["OutputParameterName"].ToString();
+                                            if (outputParameterName.IndexOf(".") > -1)
                                             {
-
-                                                res = reader.ReadToEnd();
-                                                JObject jObject = JsonConvert.DeserializeObject(res) as JObject;
-                                                string outputParameterName = row1["OutputParameterName"].ToString();
-                                                if (outputParameterName.IndexOf(".") > -1)
-                                                {
-                                                    DefaultValue = jObject[outputParameterName.Split('.')[0]][outputParameterName.Split('.')[1]].ToString();
-                                                }
-                                                else
-                                                {
-                                                    DefaultValue = jObject[row1["OutputParameterName"].ToString()].ToString();
-                                                }
-
-                                                KeyValueObj key = new KeyValueObj();
-                                                key.Value = DefaultValue;
-                                                key.CreatedTime = DateTime.Now;
-
-                                                // 使用线程安全的 TryAdd 方法
-
-                                                token.Add(Url, key);
-
-
-                                                if (row1["DataType"].ToString() == "Headers")
-                                                {
-                                                    if (keyValueHeader.ContainsKey(FName) == false)
-                                                    {
-                                                        keyValueHeader.Add(FName, key);
-                                                    }
-                                                }
-                                                else
-                                                {
-                                                    if (keyValueBody.ContainsKey(FName) == false)
-                                                    {
-                                                        keyValueBody.Add(FName, key);
-                                                        if (ContentType == "application/json")
-                                                        {
-                                                            jsonBody.Add(FName, key.Value);
-                                                        }
-                                                    }
-                                                }
-                                                //  keyValueHeader.Add(FName, DefaultValue);
-
+                                                DefaultValue = jObject[outputParameterName.Split('.')[0]][outputParameterName.Split('.')[1]].ToString();
                                             }
+                                            else
+                                            {
+                                                DefaultValue = jObject[row1["OutputParameterName"].ToString()].ToString();
+                                            }
+
+                                            KeyValueObj key = new KeyValueObj();
+                                            key.Value = DefaultValue;
+                                            key.CreatedTime = DateTime.Now;
+
+                                            // 使用线程安全的 TryAdd 方法
+
+                                            token.Add(Url, key);
+
+
+                                            if (row1["DataType"].ToString() == "Headers")
+                                            {
+                                                if (keyValueHeader.ContainsKey(FName) == false)
+                                                {
+                                                    keyValueHeader.Add(FName, key);
+                                                }
+                                            }
+                                            else
+                                            {
+                                                if (keyValueBody.ContainsKey(FName) == false)
+                                                {
+                                                    keyValueBody.Add(FName, key);
+                                                    if (ContentType == "application/json")
+                                                    {
+                                                        jsonBody.Add(FName, key.Value);
+                                                    }
+                                                }
+                                            }
+                                            //  keyValueHeader.Add(FName, DefaultValue);
+
                                         }
                                     }
                                     catch (Exception ex)
@@ -1159,6 +1158,7 @@ StackTrace:
                             SqlHelper.ExecuteNonQuery($@" UPDATE [dbo].[APS_InterfaceSAP] SET SyncDatetime=GETDATE(),SyncResult='成功',RunMinutes={(DateTime.Now - StartTime).TotalMinutes},DataCount={thisRuningThread.DataCount} WHERE FID={FID}; 
  
 	 
+	  -- 仅更新接口输出表本身或其标准视图字典，禁止 ObjectName LIKE '%表名%' 误伤衍生页
 	  update 
 	  
 	   a
@@ -1166,7 +1166,10 @@ StackTrace:
 	  from Dev_Dictionary a
 	  inner join APS_InterfaceSAP a2 on a2.FID={FID}
 	  inner join APS_InterfaceSAPOutput b on b.FID={FID}  and  
-  a.objectname like '%'+b.APSTableName+'%'
+  (
+    a.ObjectName = b.APSTableName
+    or a.ObjectName = N'V_' + b.APSTableName
+  )
 
 ");
                                 DataRow[] dataRows = dtDelete.Select($"FID={FID}");
@@ -1184,7 +1187,7 @@ StackTrace:
                                         deleteSql += " AND B." + row["FNameAPS"] + "=A." + row["FNameAPS"];
                                         field = row["FNameAPS"].ToString();
                                     }
-                                    deleteSql += " WHERE A." + field + " IS NULL "+ DeleteCondition;
+                                    deleteSql += " WHERE A." + field + " IS NULL "+ DeleteCondition+"  AND     exists  (  select 1     from  APS_InterfaceSAP   WHERE FID="+FID+" AND SyncResult='成功'   )";
                                     SqlHelper.ExecuteNonQuery(deleteSql);
                                 }
                             }
@@ -1216,13 +1219,33 @@ StackTrace:
                                 try
                                 {
                                     if (ThreadGroup.Contains("P_ImportDataDBByNo") == false)
-                                    {//订单同步不z行
-                                        SqlHelper.ExecuteNonQueryAsync(@"
+                                    {//订单同步不执行
+                                        // 后台跑，不卡住后面逻辑；错误在后台 catch
+                                        string sql = @"
+IF(SELECT Count(1) from APS_InterfaceSAP
+         WHERE  ISNULL(SyncResult, '') <> '成功'
+                AND ThreadGroup = '" + ThreadGroup + @"') > 0
+        BEGIN
+            PRINT 1
+        END 
+ELSE
+BEGIN
  exec " + ThreadGroup + @";
-
- 
-
-                            ");
+END
+";
+                                        string fid = FID;
+                                        _ = Task.Run(() =>
+                                        {
+                                            try
+                                            {
+                                                SqlHelper.ExecuteNonQuery(sql);
+                                            }
+                                            catch (Exception ex)
+                                            {
+                                                systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据错误, "APS数据内部更新失败,错误信息：" + ex.Message, null, null);
+                                                SqlHelper.ExecuteNonQuery($@" UPDATE [dbo].[APS_InterfaceSAP] SET SyncDatetime=GETDATE(),SyncResult='接口成功->存储过程失败',ErrorMsg='"+StringHelper.ReplaceSQL(ex.Message)+$@"',ErrorCount=isnull(ErrorCount,0)+1 WHERE FID={fid};");
+                                            }
+                                        });
                                     }
 
 
@@ -1252,6 +1275,12 @@ StackTrace:
                                 catch (Exception ex)
                                 {
                                     systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据错误, "APS数据内部更新失败,错误信息：" + ex.Message, null, null);
+
+                                    SqlHelper.ExecuteNonQuery($@" UPDATE [dbo].[APS_InterfaceSAP] SET SyncDatetime=GETDATE(),SyncResult='接口成功->存储过程失败',ErrorMsg='"+StringHelper.ReplaceSQL(ex.Message)+$@"',ErrorCount=isnull(ErrorCount,0)+1 WHERE FID={FID}; 
+ 
+ 
+");
+
                                 }
                                 finally
                                 {
@@ -2090,10 +2119,12 @@ WHERE DATA_TYPE = 'datetime'
 
                         response = (HttpWebResponse)request.GetResponse();
 
-                        using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+                        // 先完整读取响应体（支持 UTF-8 / Windows-1252 / GB18030），再解析；避免德文 ä 等被硬读成 ?
+                        res = ReadHttpResponseText(response);
                         {
                             #region 开始读取
-                            systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据, InterfaceDescription + "从WebAPI读取数据完成，" + DateTime.Now, null, null);
+                            // 降噪：每次 HTTP 成功都写，一天可达数万条，占满 Dev_SysLog
+                            // systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据, InterfaceDescription + "从WebAPI读取数据完成，" + DateTime.Now, null, null);
 
                             DataRow[] drOutputName = dataTable3.Select("FID=" + row["FID"]);
                             //循环参数表
@@ -2115,7 +2146,6 @@ WHERE DATA_TYPE = 'datetime'
                                 bool isString = dr["IsString"].ToSafeBool();
 
                                 Dictionary<string, bool> dicIsFirst = new Dictionary<string, bool>();//记录是否是第一次执行
-                                res = reader.ReadToEnd();
                                 try
                                 {
                                     JObject jObject = JsonConvert.DeserializeObject(res) as JObject;
@@ -2147,20 +2177,24 @@ WHERE DATA_TYPE = 'datetime'
                                     }
                                     int count = jArray1.Count;
                                     thisRuningThread.DataCount += count;
-                                    if ((bool)dr["EnableOutputDetail"] == true)
+                                    bool enableOutputDetail = dr.Table.Columns.Contains("EnableOutputDetail")
+                                        && dr["EnableOutputDetail"] != DBNull.Value
+                                        && dr["EnableOutputDetail"] != null
+                                        && Convert.ToBoolean(dr["EnableOutputDetail"]);
+                                    if (enableOutputDetail)
                                     {
                                         SqlParameter[] sqlParameters = new SqlParameter[3];
                                         DataRow[] dataRows = dtDelete.Select($"FID={FID}");
                                         if (dataRows.Length > 0)
                                         {
-                                            sqlParameters[0] = new SqlParameter("@FullData", res);
+                                            sqlParameters[0] = CreateNVarCharMaxParameter("@FullData", res);
                                         }
                                         else
                                         {
-                                            sqlParameters[0] = new SqlParameter("@FullData", "");
+                                            sqlParameters[0] = CreateNVarCharMaxParameter("@FullData", "");
                                         }
-                                        sqlParameters[1] = new SqlParameter("@LatestData", res);
-                                        sqlParameters[2] = new SqlParameter("@InputParameters", inputParameters);
+                                        sqlParameters[1] = CreateNVarCharMaxParameter("@LatestData", res);
+                                        sqlParameters[2] = CreateNVarCharMaxParameter("@InputParameters", inputParameters);
                                         resultSQL += (isDelete ? $"delete from aps_InterfaceSAPOutputDetail where EID={dr["EID"]} ;" : "");
                                         resultSQL += $@"
 INSERT INTO [dbo].[APS_InterfaceSAPOutputDetail]
@@ -2204,7 +2238,8 @@ INSERT INTO [dbo].[APS_InterfaceSAPOutputDetail]
 ";
                                         SqlHelper.ExecuteNonQuery(resultSQL, sqlParameters);
 
-                                        systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据, InterfaceDescriptionOutput + "使用数据库模式,body:" + bodyString ?? "" + "，记录数：" + count + "，时间：" + DateTime.Now, null, null);
+                                        // 降噪：数据库模式高频且常带 body，体积大
+                                        // systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据, InterfaceDescriptionOutput + "使用数据库模式,body:" + bodyString ?? "" + "，记录数：" + count + "，时间：" + DateTime.Now, null, null);
                                         isDelete = false;
                                         resultSQL = "";
                                         continue;
@@ -2405,7 +2440,8 @@ INSERT INTO [dbo].[APS_InterfaceSAPOutputDetail]
 
                                     decimal rowIndex = 0;
                                  
-                                    systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据, InterfaceDescriptionOutput + "开始循环,body:"+bodyString??""+"，记录数：" + count + "，时间：" + DateTime.Now, null, null);
+                                    // 降噪：开始循环不写 body
+                                    // systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据, InterfaceDescriptionOutput + "开始循环,body:"+bodyString??""+"，记录数：" + count + "，时间：" + DateTime.Now, null, null);
                                     bool isFirst = true;
                                  
 
@@ -2451,7 +2487,8 @@ INSERT INTO [dbo].[APS_InterfaceSAPOutputDetail]
                                                
                                                     if (item[FName] == null)
                                                     {
-                                                        stringBuilder.Append(string.IsNullOrEmpty(DefaultValue) ? "NULL" : "'" + DefaultValue + "'");
+                                                        // 必须 N'…'，否则 Unicode/nbsp 写入 nvarchar 仍会变成 ?
+                                                        stringBuilder.Append(string.IsNullOrEmpty(DefaultValue) ? "NULL" : StringHelper.ReplaceSqlValue(DefaultValue));
                                                     }
                                                     else
                                                     {
@@ -2494,7 +2531,8 @@ INSERT INTO [dbo].[APS_InterfaceSAPOutputDetail]
                                            
                                                     if (item[fs[0]].Type == JTokenType.Null || item[fs[0]][fs[1]].Type == JTokenType.Null)
                                                     {
-                                                        stringBuilder.Append(string.IsNullOrEmpty(DefaultValue) ? "NULL" : "'" + DefaultValue + "'");
+                                                        // 必须 N'…'，否则 Unicode/nbsp 写入 nvarchar 仍会变成 ?
+                                                        stringBuilder.Append(string.IsNullOrEmpty(DefaultValue) ? "NULL" : StringHelper.ReplaceSqlValue(DefaultValue));
                                                     }
                                                     else
                                                     {
@@ -3056,8 +3094,8 @@ INSERT INTO [dbo].[APS_InterfaceSAPOutputDetail]
                                         isFirst = true;
                                         SqlHelper.ExecuteNonQuery(stringBuilder.ToString());
                                         stringBuilder = new StringBuilder(fields);
-                                        if (isDelete == true)
-                                        {//循环的不统计，避免日志太多
+                                        if (isDelete == true && (rowIndex % 9000 == 0 || rowIndex >= count))
+                                        {// 降噪：原每 3000 行一条，改为约每 9000 行或结束时一条
                                             systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据, InterfaceDescriptionOutput + "执行插入,第" + rowIndex + ",共" + count + ",进度:" + string.Format("{0:P2}", (rowIndex / count)) + "，时间：" + DateTime.Now, null, null);
                                             if (count > 0)
                                             {
@@ -3124,6 +3162,24 @@ INSERT INTO [dbo].[APS_InterfaceSAPOutputDetail]
             /// </summary>
             public string DefaultLineName { get; set; }
             public string Code { get; set; }
+            /// <summary>物料名称（监控日志）</summary>
+            public string MaterialName { get; set; }
+            /// <summary>规格（监控日志）</summary>
+            public string Spec { get; set; }
+            /// <summary>组织/工厂组名（监控日志）</summary>
+            public string GroupName { get; set; }
+            /// <summary>行号（监控日志）</summary>
+            public string LineNum { get; set; }
+            /// <summary>新行号（监控日志）</summary>
+            public string NewLineNum { get; set; }
+            /// <summary>工序（监控日志）</summary>
+            public string ProcessID { get; set; }
+            /// <summary>数据来源（监控日志）</summary>
+            public string DataSource { get; set; } = "APS拆单";
+            /// <summary>拆单编号（监控日志，同 KeyValue）</summary>
+            public string SplitCode { get; set; }
+            /// <summary>APS_OrderSplitLog.ID，监控日志回写用</summary>
+            public long LogId { get; set; }
             /// <summary>
             /// 工厂代码
             /// </summary>
@@ -3152,8 +3208,9 @@ INSERT INTO [dbo].[APS_InterfaceSAPOutputDetail]
             /// 订单+行号
             /// </summary>
             public string RowNo { get; set; }
-            public int Status { get; set; } = 5;
-            public string StatusName { get; set; } = "推送失败";
+            /// <summary>0默认 6准备推送ERP 3成功 5失败</summary>
+            public int Status { get; set; } = 0;
+            public string StatusName { get; set; } = "默认";
             /// <summary>
             /// 用户状态
             /// </summary>
@@ -3170,6 +3227,10 @@ INSERT INTO [dbo].[APS_InterfaceSAPOutputDetail]
             /// 生产订单备注
             /// </summary>
             public string Extend18 { get; set; }
+            /// <summary>前端传入数据（写入 APS_OrderSplitLog.Extend1）</summary>
+            public string Extend1 { get; set; }
+            /// <summary>服务器返回数据（写入 APS_OrderSplitLog.Extend3）</summary>
+            public string Extend3 { get; set; }
 
         }
         /// <summary>
@@ -3740,7 +3801,23 @@ WHERE OrderNo='{0}'
                         splitOrderObj.Name = dev_Account.Name;
                         splitOrderObj.RowIndex = rowIndex;
                         splitOrderObj.KeyValue = string.Format("{0:yyyyMMdd}-", DateTime.Now) + index.ToString().PadLeft(3, '0');
+                        splitOrderObj.SplitCode = splitOrderObj.KeyValue;
                         splitOrderObj.RowNo = rowNo;
+                        splitOrderObj.Status = 0;
+                        splitOrderObj.StatusName = "默认";
+                        splitOrderObj.DataSource = "APS拆单";
+                        // 前端整行 JSON 写入监控 Extend1
+                        splitOrderObj.Extend1 = jObject.ToString(Newtonsoft.Json.Formatting.None);
+                        if (jObject.ContainsKey("MaterialName"))
+                            splitOrderObj.MaterialName = jObject["MaterialName"]?.ToString();
+                        if (jObject.ContainsKey("LineNum"))
+                            splitOrderObj.LineNum = jObject["LineNum"]?.ToString();
+                        if (jObject.ContainsKey("NewLineNum"))
+                            splitOrderObj.NewLineNum = jObject["NewLineNum"]?.ToString();
+                        if (jObject.ContainsKey("ProcessID"))
+                            splitOrderObj.ProcessID = jObject["ProcessID"]?.ToString();
+                        if (jObject.ContainsKey("DataSource") && !string.IsNullOrWhiteSpace(jObject["DataSource"]?.ToString()))
+                            splitOrderObj.DataSource = jObject["DataSource"].ToString();
                         if (jObject.ContainsKey("Extend18"))
                         {
                             splitOrderObj.Extend18 = jObject["Extend18"].ToString();
@@ -3861,9 +3938,6 @@ WHERE OrderNo='{0}'
 
 
 
-
-
-
                         try
                         {
                             string s = splitOrderObj.ToJsonLegacy();
@@ -3973,31 +4047,35 @@ WHERE OrderNo='{0}'
                                                     {
                                                         msg1 = "";
                                                     }
+                                                    string aufnrRet = "";
+                                                    try { aufnrRet = row.GetValue("AUFNR")?.ToString() ?? ""; } catch { }
+                                                    splitOrderObj.Extend3 = JsonConvert.SerializeObject(new
+                                                    {
+                                                        FLAG = flag,
+                                                        MSG = msg,
+                                                        FLAG1 = flag1,
+                                                        MSG1 = msg1,
+                                                        AUFNR = aufnrRet
+                                                    });
 
                                                     if (flag == "S")
                                                     {
-                                                        splitOrderObj.NewOrderNo = row.GetValue("AUFNR").ToString();
+                                                        splitOrderObj.NewOrderNo = aufnrRet;
                                                         // string DefaultLineName = ot.GetValue("ABLAD").ToString();
                                                         lstOut[splitOrderObj.RowNo] = splitOrderObj.OrderNo + "修改成功";
                                                         result = true;
                                                         systemLog.SaveLog(SystemLog.SystemLogType.接口推送, s + "拆分成功：" + msg, null, null);
                                                         msg = splitOrderObj.OrderNo + "拆分数量成功";
                                                         splitOrderObj.Status = 3;
+                                                        splitOrderObj.StatusName = "推送成功";
                                                         splitOrderObj.ModifyedOn = DateTime.Now;
+                                                        splitOrderObj.Msg = msg;
                                                         SqlHelper.ExecuteNonQuery($@"
                                              UPDATE APS_Order
 SET QTY={splitOrderObj.NewQty},ModifyedOn = Getdate()
 where OrderID={splitOrderObj.OrderID}
-                                            INSERT INTO [dbo].[APS_OrderSplitLog]
-                                           ([OrderNo]
-                                            ,extend12
-                                           ,[CreatedBy]
-                                           ,[CreatedByName]
-           
-                                           ,[NewQty]
-                                           ,[NewOrderNo],ERPStartDate,ERPEndDate,SourceOrderNo,Extend15,Qty,Remark1,[CreatedOn],ModifyedOn,Status,Remark2,DefaultLineName)
-                                SELECT '{splitOrderObj.OrderNo}','{splitOrderObj.Extend12}','{splitOrderObj.Account}','{splitOrderObj.Name}','{splitOrderObj.NewQty}','','{splitOrderObj.ERPStartDate}','{splitOrderObj.ERPEndDate}','{splitOrderObj.SalesOrderNo}','{splitOrderObj.SalesLineNum}',{splitOrderObj.Qty},'{msg}','{splitOrderObj.CreatedOn}','{splitOrderObj.ModifyedOn}',{splitOrderObj.Status},'{splitOrderObj.KeyValue}','{splitOrderObj.DefaultLineName}'
                                     ");
+                                                        SaveSplitOrder(splitOrderObj);
 
                                                         AddSplitKey(splitOrderObj, true);
 
@@ -4037,6 +4115,8 @@ where OrderID={splitOrderObj.OrderID}
 
                                                         systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败, s + "拆分数量，错误：" + msg, null, null);
                                                         splitOrderObj.Msg = msg;
+                                                        splitOrderObj.Status = 5;
+                                                        splitOrderObj.StatusName = "推送失败";
                                                         AddSplitKey(splitOrderObj, false);
                                                         SaveSplitOrder(splitOrderObj);
                                                     }
@@ -4048,6 +4128,8 @@ where OrderID={splitOrderObj.OrderID}
                                                     AddSplitKey(splitOrderObj, false);
                                                     systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败, s + "拆分数量，错误：" + ex.Message, null, null);
                                                     splitOrderObj.Msg = msg;
+                                                    splitOrderObj.Status = 5;
+                                                    splitOrderObj.StatusName = "推送失败";
                                                     SaveSplitOrder(splitOrderObj);
 
                                                     result = false;
@@ -4073,7 +4155,8 @@ where OrderID={splitOrderObj.OrderID}
                                 catch (Exception ex)
                                 {
                                     splitOrderObj.Msg = "拆分数量失败，APS错误信息：" + ex.Message;
-
+                                    splitOrderObj.Status = 5;
+                                    splitOrderObj.StatusName = "推送失败";
                                     SaveSplitOrder(splitOrderObj);
 
                                     systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败, s + "推送时错误：" + ex.Message, null, null);
@@ -4132,6 +4215,12 @@ where OrderID={splitOrderObj.OrderID}
                                         bool result2 = funCreate.GetString("O_FLAG") == "S";
                                         string r2 = funCreate.GetString("O_MSG");
                                         splitOrderObj.NewOrderNo = funCreate.GetString("O_AUFNR");
+                                        splitOrderObj.Extend3 = JsonConvert.SerializeObject(new
+                                        {
+                                            O_FLAG = funCreate.GetString("O_FLAG"),
+                                            O_MSG = r2,
+                                            O_AUFNR = splitOrderObj.NewOrderNo
+                                        });
                                         if (result2 == true)
                                         {
                                             lstOut[splitOrderObj.RowNo] = splitOrderObj.OrderNo + "创建订单成功，新单号：" + splitOrderObj.NewOrderNo;
@@ -4169,6 +4258,8 @@ where OrderID={splitOrderObj.OrderID}
                                                 lstOut[splitOrderObj.RowNo] = splitOrderObj.OrderNo + "创建失败，没有返回新订单号。服务器返回结果：" + r2;
                                                 systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败, splitOrderObj.OrderNo + $"创建生产订单,第{splitOrderObj.RowIndex}行,旧订单{splitOrderObj.OrderNo},创建失败，原因：{r2}", null, null);
                                                 splitOrderObj.Msg = $"创建生产订单,第{splitOrderObj.RowIndex}行,旧订单{splitOrderObj.OrderNo},创建失败，原因：{r2}";
+                                                splitOrderObj.Status = 5;
+                                                splitOrderObj.StatusName = "推送失败";
                                             }
 
 
@@ -4179,6 +4270,8 @@ where OrderID={splitOrderObj.OrderID}
                                             lstOut[splitOrderObj.RowNo] = splitOrderObj.OrderNo + "创建失败，原因：" + r2;
                                             systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败, splitOrderObj.OrderNo + $"创建生产订单,第{splitOrderObj.RowIndex}行,旧订单{splitOrderObj.OrderNo},创建失败，原因：{r2}", null, null);
                                             splitOrderObj.Msg = $"创建生产订单,第{splitOrderObj.RowIndex}行,旧订单{splitOrderObj.OrderNo},创建失败，原因：{r2}";
+                                            splitOrderObj.Status = 5;
+                                            splitOrderObj.StatusName = "推送失败";
                                         }
                                         SaveSplitOrder(splitOrderObj);
 
@@ -4191,6 +4284,9 @@ where OrderID={splitOrderObj.OrderID}
                                     {
                                         systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败, splitOrderObj.OrderNo + $"创建生产订单,第{splitOrderObj.RowIndex}行,执行失败" + ex.Message, null, null);
                                         splitOrderObj.Msg = $"创建生产订单,第{splitOrderObj.RowIndex}行,执行失败" + ex.Message;
+                                        splitOrderObj.Status = 5;
+                                        splitOrderObj.StatusName = "推送失败";
+                                        splitOrderObj.Extend3 = JsonConvert.SerializeObject(new { Error = ex.Message, StackTrace = ex.StackTrace });
                                         SaveSplitOrder(splitOrderObj);
 
                                         webApiResult.Msg = ex.Message;
@@ -4202,6 +4298,8 @@ where OrderID={splitOrderObj.OrderID}
                                     //拆分不成功，需要移除队列
 
                                     splitOrderObj.Msg = "拆分数量失败，本次创建不执行";
+                                    splitOrderObj.Status = 5;
+                                    splitOrderObj.StatusName = "推送失败";
                                     SaveSplitOrder(splitOrderObj);
                                 }
 
@@ -4529,6 +4627,295 @@ DELETE FROM   APS_OrderProcessImportNo  WHERE remark1 IN({orderNoS})
 
         }
 
+        /// <summary>
+        /// 大叶等 HTTP 接口表：按单号立即读取生产订单（默认 FID=2，MES/07，落库后执行 ThreadGroup 如 P_SAP下载_MForm）。
+        /// 会把 Body 的 AEDAT_S/E 收窄到锚定日，并尽量带上 AUFNR。
+        /// </summary>
+        public static async Task<bool> GetOrderInfoByOrderNoHttp(List<string> lstOrderNo, string? anchorDate = null)
+        {
+            bool result = true;
+            if (lstOrderNo == null || lstOrderNo.Count == 0)
+                return false;
+
+            var orderNos = lstOrderNo.Where(o => !string.IsNullOrWhiteSpace(o)).Select(o => o.Trim()).Distinct().ToList();
+            if (orderNos.Count == 0)
+                return false;
+
+            string fidIn = string.Join(",",
+                AppInfo.SapReadOrderAfterCreateFids.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(x => x.Trim())
+                    .Where(x => int.TryParse(x, out _)));
+            if (string.IsNullOrWhiteSpace(fidIn))
+                fidIn = "2";
+
+            string today = DateTime.Now.ToString("yyyyMMdd");
+            string dateS = ToSapYmd(anchorDate);
+            if (string.IsNullOrWhiteSpace(dateS))
+                dateS = today;
+            // AEDAT 是变更/接口日期：创单后必须覆盖「今天」；若锚定开工日不同则取两端扩一天
+            DateTime dAnchor = DateTime.ParseExact(dateS, "yyyyMMdd", CultureInfo.InvariantCulture);
+            DateTime dToday = DateTime.ParseExact(today, "yyyyMMdd", CultureInfo.InvariantCulture);
+            DateTime dStart = dAnchor < dToday ? dAnchor : dToday;
+            DateTime dEnd = (dAnchor > dToday ? dAnchor : dToday).AddDays(1);
+            dateS = dStart.ToString("yyyyMMdd");
+            string dateE = dEnd.ToString("yyyyMMdd");
+
+            try
+            {
+                DataTable dataTable1 = SqlHelper.ExecuteDataTable($@"
+SELECT * FROM (
+SELECT  [FID]
+      ,[InterfaceName]
+      ,[InterfaceDescription]
+   ,ERPSyncCycle
+ ,SyncDatetime
+,APIUrl
+,  ROW_NUMBER() over(partition by  [InterfaceName] order by [SyncDatetime]  ) R
+,HttpMethod
+,ThreadCount,ThreadGroup
+   FROM  [dbo].[APS_InterfaceSAP](nolock)
+  where   [status]=1
+	and fid in({fidIn})
+) A WHERE R=1
+ORDER BY FID
+");
+                if (dataTable1.Rows.Count == 0)
+                {
+                    systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据错误,
+                        $"创建后读取生产订单：接口表无启用 FID in({fidIn})", null, null);
+                    return false;
+                }
+
+                DataTable dataTable2 = SqlHelper.ExecuteDataTable($@"
+SELECT [EID]
+      ,[FID]
+      ,[FName]
+      ,[FNameCaption]
+ ,DefaultValue,FormatValue,DataSql
+,[DataType]
+      ,[Url]
+      ,[OutputParameterName],ContentType,HttpMethod,IsCycle
+      ,CycleFieldName,SkipRows
+  FROM  [dbo].[APS_InterfaceSAPInput](nolock)
+  where status=1
+and fid in({fidIn})
+order by DataSql
+");
+                DataTable dataTable3 = SqlHelper.ExecuteDataTable(@"
+SELECT *
+  FROM  [dbo].[APS_InterfaceSAPOutput](nolock)
+where status=1
+");
+                DataTable dataTable4 = SqlHelper.ExecuteDataTable(@"
+SELECT   *
+  FROM  [dbo].[APS_InterfaceSAPOutputField](nolock)
+  where status=1 and [FNameAPS]<>''
+order by EID
+");
+                dataTable5 = SqlHelper.ExecuteDataTable(@"
+SELECT  [ParameteID]
+      ,[EID]
+      ,[FName]
+      ,[FNameCaption]
+      ,[DefaultValue]
+      ,[FormatValue]
+      ,[DataSql]
+  ,[DataType]
+  FROM  [dbo].[APS_InterfaceSAPInputParameter](nolock)
+  where status=1
+");
+                // WebAPIInvoke 会用到 dtDelete（含 DeleteCondition）；创单后单拉时也要就绪
+                dtDelete = SqlHelper.ExecuteDataTable($@"
+SELECT a.FNameAPS,B.APSTableName,B.APSTableNameTemp
+,'DELETE B FROM '+B.APSTableName+' B LEFT JOIN '+B.APSTableNameTemp +' A ON ' AS T
+,B.FID,b.DeleteCondition
+FROM [dbo].[APS_InterfaceSAPOutputField] a
+INNER JOIN APS_InterfaceSAPOutput b ON a.EID=b.EID
+WHERE a.MappingFields=1 AND a.Status=1 AND b.Status=1
+  AND b.FID IN ({fidIn})
+");
+
+                // 多单时按单号逐个拉，保证 Body.AUFNR 准确
+                foreach (string orderNo in orderNos)
+                {
+                    systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据,
+                        $"创建后读取生产订单开始 AUFNR={orderNo} FID in({fidIn}) AEDAT={dateS}~{dateE}", null, null);
+
+                    foreach (DataRow row in dataTable1.Rows)
+                    {
+                        string InterfaceName = row["InterfaceName"].ToString().Trim();
+                        string FID = row["FID"].ToString();
+                        string InterfaceDescription = row["InterfaceDescription"].ToString();
+                        string ThreadGroup = row["ThreadGroup"]?.ToString();
+                        if (string.IsNullOrWhiteSpace(ThreadGroup))
+                            ThreadGroup = "P_SAP下载_MForm";
+
+                        // 克隆入参行，避免多单互相覆盖
+                        DataTable inputClone = dataTable2.Copy();
+                        ApplyOrderReadInputOverrides(inputClone, FID, orderNo, dateS, dateE);
+
+                        int ThreadCount = 1;
+                        int.TryParse(row["ThreadCount"]?.ToString(), out ThreadCount);
+                        if (ThreadCount <= 0) ThreadCount = 1;
+
+                        List<RuningInterFace> threadList = lstRuningInterFace.GetOrAdd(ThreadGroup, _ => new List<RuningInterFace>());
+                        lock (threadList)
+                        {
+                            threadList.RemoveAll(m => m.FID == FID);
+                            threadList.Add(new RuningInterFace
+                            {
+                                InterfaceDescription = InterfaceDescription,
+                                ThreadCount = ThreadCount,
+                                InterfaceName = InterfaceName,
+                                FID = FID
+                            });
+                        }
+
+                        DateTime dateTime = DateTime.Now;
+                        string g1 = ThreadGroup;
+                        string apiUrl = row["APIUrl"]?.ToString();
+                        var tcs = new TaskCompletionSource<bool>();
+                        if (!string.IsNullOrWhiteSpace(apiUrl))
+                        {
+                            _ = Task.Run(() => GetWebAPI(inputClone, dataTable3, dataTable4, row, InterfaceName, InterfaceDescription, g1, FID))
+                                .ContinueWith(t2 =>
+                                {
+                                    try
+                                    {
+                                        LivenessTask(t2, InterfaceDescription, dateTime, FID, g1);
+                                        tcs.TrySetResult(!(t2.IsFaulted));
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据错误,
+                                            $"创建后读取 LivenessTask 失败 AUFNR={orderNo}：{ex.Message}", null, null);
+                                        tcs.TrySetResult(false);
+                                    }
+                                });
+                        }
+                        else
+                        {
+                            _ = Task.Run(() => GetSap(inputClone, dataTable3, dataTable4, row, InterfaceName, InterfaceDescription, dateTime, FID, g1, true, false))
+                                .ContinueWith(t2 =>
+                                {
+                                    try
+                                    {
+                                        LivenessTask(t2, InterfaceDescription, dateTime, FID, g1);
+                                        tcs.TrySetResult(!(t2.IsFaulted));
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据错误,
+                                            $"创建后读取 GetSap 失败 AUFNR={orderNo}：{ex.Message}", null, null);
+                                        tcs.TrySetResult(false);
+                                    }
+                                });
+                        }
+
+                        // 最多等 10 分钟
+                        var finished = await Task.WhenAny(tcs.Task, Task.Delay(TimeSpan.FromMinutes(10))).ConfigureAwait(false);
+                        if (finished != tcs.Task)
+                        {
+                            result = false;
+                            systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据错误,
+                                $"创建后读取生产订单超时 AUFNR={orderNo} FID={FID}", null, null);
+                        }
+                        else if (!await tcs.Task.ConfigureAwait(false))
+                        {
+                            result = false;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                result = false;
+                systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据错误,
+                    "创建后读取生产订单异常：" + ex.Message, null, null);
+            }
+
+            return result;
+        }
+
+        private static void ApplyOrderReadInputOverrides(DataTable inputTable, string fid, string orderNo, string dateS, string dateE)
+        {
+            bool hasAufnr = false;
+            foreach (DataRow dataRow in inputTable.Rows)
+            {
+                if (dataRow["FID"].ToString() != fid)
+                    continue;
+                string fn = dataRow["FName"]?.ToString() ?? "";
+                if (fn.Equals("AEDAT_S", StringComparison.OrdinalIgnoreCase))
+                    dataRow["DefaultValue"] = dateS;
+                else if (fn.Equals("AEDAT_E", StringComparison.OrdinalIgnoreCase))
+                    dataRow["DefaultValue"] = dateE;
+                else if (fn.Equals("AUFNR", StringComparison.OrdinalIgnoreCase)
+                         || fn.Equals("I_AUFNR", StringComparison.OrdinalIgnoreCase))
+                {
+                    dataRow["DefaultValue"] = PadSapAufnr(orderNo);
+                    dataRow["DataSql"] = "";
+                    hasAufnr = true;
+                }
+            }
+
+            if (!hasAufnr)
+            {
+                DataRow nr = inputTable.NewRow();
+                if (inputTable.Columns.Contains("EID"))
+                    nr["EID"] = -1;
+                nr["FID"] = Convert.ToInt32(fid);
+                nr["FName"] = "AUFNR";
+                if (inputTable.Columns.Contains("FNameCaption"))
+                    nr["FNameCaption"] = "AUFNR";
+                nr["DefaultValue"] = PadSapAufnr(orderNo);
+                if (inputTable.Columns.Contains("FormatValue"))
+                    nr["FormatValue"] = "";
+                if (inputTable.Columns.Contains("DataSql"))
+                    nr["DataSql"] = "";
+                nr["DataType"] = "Body";
+                if (inputTable.Columns.Contains("Url"))
+                    nr["Url"] = "";
+                if (inputTable.Columns.Contains("OutputParameterName"))
+                    nr["OutputParameterName"] = "";
+                if (inputTable.Columns.Contains("ContentType"))
+                    nr["ContentType"] = "";
+                if (inputTable.Columns.Contains("HttpMethod"))
+                    nr["HttpMethod"] = "";
+                if (inputTable.Columns.Contains("IsCycle"))
+                    nr["IsCycle"] = 0;
+                if (inputTable.Columns.Contains("CycleFieldName"))
+                    nr["CycleFieldName"] = "";
+                if (inputTable.Columns.Contains("SkipRows"))
+                    nr["SkipRows"] = 1;
+                inputTable.Rows.Add(nr);
+            }
+
+            inputTable.AcceptChanges();
+        }
+
+        /// <summary>SAP 生产订单号常为 12 位前导 0。</summary>
+        private static string PadSapAufnr(string orderNo)
+        {
+            if (string.IsNullOrWhiteSpace(orderNo))
+                return orderNo ?? "";
+            orderNo = orderNo.Trim();
+            if (orderNo.All(char.IsDigit) && orderNo.Length < 12)
+                return orderNo.PadLeft(12, '0');
+            return orderNo;
+        }
+
+        private static string ToSapYmd(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                return "";
+            raw = raw.Trim();
+            if (DateTime.TryParse(raw, out DateTime dt))
+                return dt.ToString("yyyyMMdd");
+            if (raw.Length == 8 && raw.All(char.IsDigit))
+                return raw;
+            return "";
+        }
+
         ///// <summary>
         ///// 推送状态并且获取订单
         ///// </summary>
@@ -4680,34 +5067,193 @@ DELETE FROM   APS_OrderProcessImportNo  WHERE remark1 IN({orderNoS})
         }
 
         /// <summary>
-        /// 保存拆分的信息
+        /// 保存拆分监控日志（有 LogId 则 UPDATE，否则 INSERT）。
+        /// Status：0默认 6准备推送ERP 3成功 5失败；错误原因写 Extend10。
         /// </summary>
-        /// <param name="splitOrderObj"></param>
         private static void SaveSplitOrder(SplitOrderObj splitOrderObj)
         {
             splitOrderObj.ModifyedOn = DateTime.Now;
+            if (splitOrderObj.LogId > 0)
+                UpdateSplitMonitorLog(splitOrderObj);
+            else
+                splitOrderObj.LogId = InsertSplitMonitorLog(splitOrderObj);
+
+            if (splitOrderObj.Status == 3
+                && !string.IsNullOrWhiteSpace(splitOrderObj.NewOrderNo)
+                && !string.IsNullOrWhiteSpace(splitOrderObj.OrderNo)
+                && (splitOrderObj.DataSource ?? "").IndexOf("拆单", StringComparison.Ordinal) >= 0)
+            {
+                SqlHelper.ExecuteNonQuery($@"
+UPDATE a SET a.OrderNoParent = b.OrderNo
+FROM APS_Order a
+INNER JOIN APS_OrderSplitLog b ON a.OrderNo = b.NewOrderNo AND b.Status = 3
+WHERE b.NewOrderNo = N'{StringHelper.ReplaceSQL(splitOrderObj.NewOrderNo)}';
+EXEC [dbo].[P_UpdateGroupName] 'Extend12','[dbo].[APS_OrderSplitLog]',1;
+");
+            }
+        }
+
+        /// <summary>拆单接收时写入监控日志，Status=0，返回 ID。</summary>
+        private static long InsertSplitMonitorLog(SplitOrderObj o)
+        {
+            if (string.IsNullOrWhiteSpace(o.SplitCode))
+                o.SplitCode = o.KeyValue;
+            string qty = string.IsNullOrWhiteSpace(o.Qty) ? "NULL" : o.Qty;
+            string newQty = string.IsNullOrWhiteSpace(o.NewQty) ? "NULL" : o.NewQty;
+            // 大叶 LineNum 为 int：空串不能写 N''
+            string lineNumSql = int.TryParse(o.LineNum, out int lineNum) ? lineNum.ToString() : "NULL";
+            string err = o.Status == 5 ? (o.Msg ?? "") : "";
+            object idObj = SqlHelper.ExecuteScalar(
+                SqlHelper.MSSQLConnectionString,
+                CommandType.Text,
+                $@"
+INSERT INTO [dbo].[APS_OrderSplitLog]
+(
+    SplitDate, SplitCode, OrderNo, LineNum, Qty, NewQty, Code, MaterialName, Spec, GroupName,
+    Status, NewOrderNo, NewLineNum, Extend10, ProcessID, DataSource,
+    CreatedBy, CreatedByName, CreatedOn, ModifyedOn,
+    OrderID, Extend12, Remark1, Remark2, DefaultLineName,
+    ERPStartDate, ERPEndDate, SourceOrderNo, Extend15,
+    Extend1, Extend3
+)
+VALUES
+(
+    GETDATE(),
+    N'{StringHelper.ReplaceSQL(o.SplitCode)}',
+    N'{StringHelper.ReplaceSQL(o.OrderNo)}',
+    {lineNumSql},
+    {qty},
+    {newQty},
+    N'{StringHelper.ReplaceSQL(o.Code)}',
+    N'{StringHelper.ReplaceSQL(o.MaterialName)}',
+    N'{StringHelper.ReplaceSQL(o.Spec)}',
+    N'{StringHelper.ReplaceSQL(o.GroupName)}',
+    {o.Status},
+    N'{StringHelper.ReplaceSQL(o.NewOrderNo)}',
+    N'{StringHelper.ReplaceSQL(o.NewLineNum)}',
+    N'{StringHelper.ReplaceSQL(err)}',
+    N'{StringHelper.ReplaceSQL(o.ProcessID)}',
+    N'{StringHelper.ReplaceSQL(o.DataSource)}',
+    N'{StringHelper.ReplaceSQL(o.Account)}',
+    N'{StringHelper.ReplaceSQL(o.Name)}',
+    '{o.CreatedOn:yyyy-MM-dd HH:mm:ss}',
+    GETDATE(),
+    {o.OrderID},
+    N'{StringHelper.ReplaceSQL(o.Extend12)}',
+    N'{StringHelper.ReplaceSQL(o.Msg)}',
+    N'{StringHelper.ReplaceSQL(o.KeyValue)}',
+    N'{StringHelper.ReplaceSQL(o.DefaultLineName)}',
+    {(string.IsNullOrWhiteSpace(o.ERPStartDate) ? "NULL" : $"'{o.ERPStartDate}'")},
+    {(string.IsNullOrWhiteSpace(o.ERPEndDate) ? "NULL" : $"'{o.ERPEndDate}'")},
+    N'{StringHelper.ReplaceSQL(o.SalesOrderNo)}',
+    N'{StringHelper.ReplaceSQL(o.SalesLineNum)}',
+    N'{EscapeSqlNVarChar(o.Extend1)}',
+    N'{EscapeSqlNVarChar(o.Extend3)}'
+);
+SELECT SCOPE_IDENTITY();
+");
+            return idObj == null || idObj == DBNull.Value ? 0 : Convert.ToInt64(idObj);
+        }
+
+        /// <summary>按 LogId 回写监控日志（Status / NewOrderNo / Extend10 等）。</summary>
+        private static void UpdateSplitMonitorLog(SplitOrderObj o)
+        {
+            if (o.LogId <= 0)
+                return;
+            if (string.IsNullOrWhiteSpace(o.SplitCode))
+                o.SplitCode = o.KeyValue;
+            string qty = string.IsNullOrWhiteSpace(o.Qty) ? "NULL" : o.Qty;
+            string newQty = string.IsNullOrWhiteSpace(o.NewQty) ? "NULL" : o.NewQty;
+            string lineNumSql = int.TryParse(o.LineNum, out int lineNum) ? lineNum.ToString() : "NULL";
+            string err = o.Status == 5 ? (o.Msg ?? "") : (o.Status == 3 ? "" : (o.Msg ?? ""));
             SqlHelper.ExecuteNonQuery($@"
-  INSERT INTO [dbo].[APS_OrderSplitLog]
-                                           ([OrderNo]
-                                            ,extend12
-                                           ,[CreatedBy]
-                                           ,[CreatedByName]
-           
-                                           ,[NewQty]
-                                           ,[NewOrderNo],ERPStartDate,ERPEndDate,SourceOrderNo,Extend15,Qty,Remark1,[CreatedOn],ModifyedOn,Status,Remark2,DefaultLineName)
-                                SELECT '{splitOrderObj.OrderNo}','{splitOrderObj.Extend12}','{splitOrderObj.Account}','{splitOrderObj.Name}','{splitOrderObj.NewQty}','{splitOrderObj.NewOrderNo}','{splitOrderObj.ERPStartDate}','{splitOrderObj.ERPEndDate}','{splitOrderObj.SalesOrderNo}','{splitOrderObj.SalesLineNum}',{splitOrderObj.Qty},'{splitOrderObj.Msg}','{splitOrderObj.CreatedOn}','{splitOrderObj.ModifyedOn}'
-                                  ,{splitOrderObj.Status},'{splitOrderObj.KeyValue}' ,'{splitOrderObj.DefaultLineName}'
-update a set   a.OrderNoParent=b.OrderNo FROM APS_Order a
-inner join APS_OrderSplitLog b on a.OrderNo=b.NewOrderNo AND B.Status=3
- 
-WHERE  B.NewOrderNo='{splitOrderObj.NewOrderNo}'
-
-
-  
-		 
-  EXEC [dbo].[P_UpdateGroupName] 'Extend12','[dbo].[APS_OrderSplitLog]',1
+UPDATE dbo.APS_OrderSplitLog
+SET SplitDate = ISNULL(SplitDate, GETDATE()),
+    SplitCode = N'{StringHelper.ReplaceSQL(o.SplitCode)}',
+    OrderNo = N'{StringHelper.ReplaceSQL(o.OrderNo)}',
+    LineNum = {lineNumSql},
+    Qty = {qty},
+    NewQty = {newQty},
+    Code = N'{StringHelper.ReplaceSQL(o.Code)}',
+    MaterialName = N'{StringHelper.ReplaceSQL(o.MaterialName)}',
+    Spec = N'{StringHelper.ReplaceSQL(o.Spec)}',
+    GroupName = N'{StringHelper.ReplaceSQL(o.GroupName)}',
+    Status = {o.Status},
+    NewOrderNo = N'{StringHelper.ReplaceSQL(o.NewOrderNo)}',
+    NewLineNum = N'{StringHelper.ReplaceSQL(o.NewLineNum)}',
+    Extend10 = N'{StringHelper.ReplaceSQL(err)}',
+    ProcessID = N'{StringHelper.ReplaceSQL(o.ProcessID)}',
+    DataSource = N'{StringHelper.ReplaceSQL(o.DataSource)}',
+    Remark1 = N'{StringHelper.ReplaceSQL(o.Msg)}',
+    Extend1 = N'{EscapeSqlNVarChar(o.Extend1)}',
+    Extend3 = N'{EscapeSqlNVarChar(o.Extend3)}',
+    ModifyedOn = GETDATE()
+WHERE ID = {o.LogId};
 ");
         }
+
+        /// <summary>
+        /// 创单日志补齐：物料名称/规格（APS_Material）、组织名（Dev_Organize.ERPID=工厂）。
+        /// 行号不写默认值，仅前端/请求有传才保留。
+        /// </summary>
+        private static void FillCreateOrderLogDisplayFields(SplitOrderObj log)
+        {
+            if (log == null)
+                return;
+
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(log.Code)
+                    && (string.IsNullOrWhiteSpace(log.MaterialName) || string.IsNullOrWhiteSpace(log.Spec)))
+                {
+                    string code = StringHelper.ReplaceSQL(log.Code.Trim());
+                    DataTable dtMat = SqlHelper.ExecuteDataTable($@"
+SELECT TOP 1 MaterialName, Spec
+FROM dbo.APS_Material WITH (NOLOCK)
+WHERE Code = N'{code}'
+   OR Code = RIGHT(REPLICATE('0', 18) + N'{code}', 18)
+ORDER BY CASE WHEN Code = N'{code}' THEN 0 ELSE 1 END");
+                    if (dtMat.Rows.Count > 0)
+                    {
+                        if (string.IsNullOrWhiteSpace(log.MaterialName))
+                            log.MaterialName = dtMat.Rows[0]["MaterialName"]?.ToString();
+                        if (string.IsNullOrWhiteSpace(log.Spec))
+                            log.Spec = dtMat.Rows[0]["Spec"]?.ToString();
+                    }
+                }
+            }
+            catch { /* 补齐失败不阻断创单 */ }
+
+            try
+            {
+                if (string.IsNullOrWhiteSpace(log.GroupName) && !string.IsNullOrWhiteSpace(log.Extend12))
+                {
+                    string werks = StringHelper.ReplaceSQL(log.Extend12.Trim());
+                    object g = SqlHelper.ExecuteScalar(
+                        SqlHelper.MSSQLConnectionString,
+                        CommandType.Text,
+                        $@"
+SELECT TOP 1 GroupName
+FROM dbo.Dev_Organize WITH (NOLOCK)
+WHERE Status = 1 AND ERPID = N'{werks}' AND GroupName <> ''
+ORDER BY OrganizeID");
+                    if (g != null && g != DBNull.Value)
+                        log.GroupName = g.ToString();
+                    else
+                        log.GroupName = log.Extend12;
+                }
+            }
+            catch { /* 补齐失败不阻断创单 */ }
+        }
+
+        /// <summary>JSON 等长文本入 SQL：单引号翻倍，勿用 ReplaceSQL（会删掉引号破坏 JSON）。</summary>
+        private static string EscapeSqlNVarChar(string? s)
+        {
+            if (string.IsNullOrEmpty(s))
+                return "";
+            return s.Replace("'", "''");
+        }
+
         /// <summary>
         /// 分析计划行的PO信息，已经不再使用
         /// </summary>
@@ -4738,7 +5284,6 @@ SELECT   [ID]
 
 
 ");
-
             Regex regex = new Regex("^PO#[\\x20\\S]*");
             StringBuilder stringBuilder = new StringBuilder();
             foreach (DataRow dr in dsPO.Tables[0].Rows)
@@ -4770,7 +5315,7 @@ SELECT   [ID]
                             }
 
                         }
-                        stringBuilder.Append("UPDATE APS_SalesOrderDetailPlanLine SET PO='有单就生产' where ID='" + dr1["ID"].ToString() + "';");
+                        stringBuilder.Append("UPDATE APS_SalesOrderDetailPlanLine SET PO=N'有单就生产' where ID='" + dr1["ID"].ToString() + "';");
                     }
                 }
                 else if (Remark1 == "有客户PO就生产" && !string.IsNullOrEmpty(Extend8))
@@ -4789,7 +5334,7 @@ SELECT   [ID]
                             }
 
                         }
-                        stringBuilder.Append("UPDATE APS_SalesOrderDetailPlanLine SET PO='" + Extend8 + "' where ID='" + dr1["ID"].ToString() + "';");
+                        stringBuilder.Append("UPDATE APS_SalesOrderDetailPlanLine SET PO=" + StringHelper.ReplaceSqlValue(Extend8) + " where ID='" + dr1["ID"].ToString() + "';");
                     }
                 }
                 else
@@ -4808,7 +5353,7 @@ SELECT   [ID]
                             }
 
                         }
-                        stringBuilder.Append("UPDATE APS_SalesOrderDetailPlanLine SET PO='" + po + "' where ID='" + dr1["ID"].ToString() + "';");
+                        stringBuilder.Append("UPDATE APS_SalesOrderDetailPlanLine SET PO=" + (string.IsNullOrEmpty(po) ? "N''" : StringHelper.ReplaceSqlValue(po)) + " where ID='" + dr1["ID"].ToString() + "';");
                     }
                 }
             }
@@ -4916,6 +5461,560 @@ INNER JOIN APS_Order B(NOLOCK)
             }
 
             return outputStr;
+        }
+
+        /// <summary>大字段用 NVarChar(max) 写入，避免推断/截断导致 Unicode 变 ?。</summary>
+        private static SqlParameter CreateNVarCharMaxParameter(string name, string? value)
+        {
+            return new SqlParameter(name, SqlDbType.NVarChar, -1)
+            {
+                Value = value ?? (object)DBNull.Value
+            };
+        }
+
+        /// <summary>
+        /// 读取 WebAPI 响应。示例：AL-KO Geräte GmbH 中的 ä，若对方是 Windows-1252 而按 UTF-8 硬读会变成 Ger?te。
+        /// 策略：优先 Content-Type/BOM；否则在 UTF-8、Windows-1252、GB18030 中选替换符更少的解码。
+        /// </summary>
+        private static string ReadHttpResponseText(HttpWebResponse response)
+        {
+            if (response == null)
+                return "";
+
+            using var responseStream = response.GetResponseStream();
+            if (responseStream == null)
+                return "";
+
+            using var ms = new MemoryStream();
+            responseStream.CopyTo(ms);
+            byte[] bytes = ms.ToArray();
+            if (bytes.Length == 0)
+                return "";
+
+            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+                return Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
+
+            string? charset = response.CharacterSet;
+            if (string.IsNullOrWhiteSpace(charset) && !string.IsNullOrWhiteSpace(response.ContentType))
+            {
+                var m = Regex.Match(response.ContentType, @"charset\s*=\s*[""']?([a-zA-Z0-9_\-]+)", RegexOptions.IgnoreCase);
+                if (m.Success)
+                    charset = m.Groups[1].Value.Trim().Trim('"', '\'');
+            }
+            if (!string.IsNullOrWhiteSpace(charset))
+            {
+                try
+                {
+                    // iso-8859-1 在 HttpWebResponse 上常是未声明时的占位，不可信
+                    if (!charset.Equals("iso-8859-1", StringComparison.OrdinalIgnoreCase))
+                        return Encoding.GetEncoding(charset).GetString(bytes);
+                }
+                catch { /* fall through */ }
+            }
+
+            string best = Encoding.UTF8.GetString(bytes);
+            int bestBad = CountReplacementChars(best);
+
+            TryPreferEncoding(bytes, 1252, ref best, ref bestBad);   // Windows-1252（德文 äöü）
+            TryPreferEncoding(bytes, 28591, ref best, ref bestBad);  // ISO-8859-1
+            TryPreferEncoding(bytes, 54936, ref best, ref bestBad);  // GB18030
+            TryPreferEncoding(bytes, 936, ref best, ref bestBad);    // GBK
+
+            return best;
+        }
+
+        /// <summary>
+        /// SAP HTTP 创建生产订单（/sap/int/MES/15）。
+        /// 入参用 APS 内部字段：Extend12、Code、Qty、Unit、PlanStartDate、DeliveryDate、WorkOrderTypeID、ProductionVersion、MaterialName、Spec、FlowNo 等（兼容 SAP 原名字段）。
+        /// 成功：返回内部字段 OrderNo（SAP AUFNR）；监控日志写 APS_OrderSplitLog。
+        /// </summary>
+        public static WebApiResult CreateProductionOrderHttp(JObject req, V_Dev_Account? account = null)
+        {
+            var webApiResult = new WebApiResult();
+            if (req == null)
+            {
+                webApiResult.Msg = "请求体不能为空";
+                return webApiResult;
+            }
+
+            var log = new SplitOrderObj
+            {
+                Status = 0,
+                StatusName = "默认",
+                DataSource = "APS创建订单",
+                CreatedOn = DateTime.Now,
+                Account = account?.Account,
+                Name = account?.Name,
+                SplitCode = string.Format("{0:yyyyMMdd}-C{1}", DateTime.Now, DateTime.Now.ToString("HHmmssfff"))
+            };
+            log.KeyValue = log.SplitCode;
+
+            try
+            {
+                // 内部字段优先，兼容 SAP 原名
+                string werks = PickJsonValue(req, "Extend12", "Plant", "MFGOrganizeID", "WERKS");
+                string plnbez = PickJsonValue(req, "Code", "MaterialCode", "ItemCode", "PLNBEZ");
+                string gmein = PickJsonValue(req, "Unit", "BaseUnit", "UnitName", "GMEIN");
+                string gamngText = PickJsonValue(req, "Qty", "PlanQty", "OrderQty", "NewQty1", "GAMNG");
+                string gstrp = FormatSapDate(PickJsonValue(req, "PlanStartDate", "ERPStartDate", "StartDate", "GSTRP"));
+                string gltrp = FormatSapDate(PickJsonValue(req, "DeliveryDate", "ERPEndDate", "EndDate", "PlanEndDate", "GLTRP"));
+                string auart = PickJsonValue(req, "WorkOrderTypeID", "OrderType", "BillType", "AUART");
+                string verid = PickJsonValue(req, "ProductionVersion", "VERID");
+                string zoawfid = PickJsonValue(req, "FlowNo", "ProcessNo", "ZOAWFID");
+                string zoarequestid = PickJsonValue(req, "ZOAREQUESTID");
+                string materialName = PickJsonValue(req, "MaterialName", "ItemName");
+                string spec = PickJsonValue(req, "Spec", "ProductSpec");
+                string lineNum = PickJsonValue(req, "LineNum", "SalesLineNum");
+                string orderNoHint = PickJsonValue(req, "OrderNo", "SourceOrderNo", "SalesOrderNo");
+                string groupName = PickJsonValue(req, "GroupName");
+
+                // 监控日志 Extend1：统一写成内部字段名
+                var internalReq = new JObject
+                {
+                    ["Extend12"] = werks ?? "",
+                    ["Code"] = plnbez ?? "",
+                    ["Unit"] = gmein ?? "",
+                    ["Qty"] = gamngText ?? "",
+                    ["PlanStartDate"] = gstrp ?? "",
+                    ["DeliveryDate"] = gltrp ?? "",
+                    ["WorkOrderTypeID"] = auart ?? "",
+                    ["ProductionVersion"] = verid ?? "",
+                    ["FlowNo"] = zoawfid ?? "",
+                    ["MaterialName"] = materialName ?? "",
+                    ["Spec"] = spec ?? "",
+                    ["LineNum"] = lineNum ?? "",
+                    ["OrderNo"] = orderNoHint ?? "",
+                    ["GroupName"] = groupName ?? "",
+                    ["SalesOrderNo"] = PickJsonValue(req, "SalesOrderNo", "SourceOrderNo")
+                };
+                log.Extend1 = internalReq.ToString(Newtonsoft.Json.Formatting.None);
+
+                log.Code = plnbez;
+                log.MaterialName = materialName;
+                log.Spec = spec;
+                log.GroupName = groupName;
+                log.LineNum = lineNum;
+                log.OrderNo = orderNoHint;
+                log.Extend12 = werks;
+                log.NewQty = gamngText;
+                log.Qty = gamngText;
+                log.ERPStartDate = gstrp;
+                log.ERPEndDate = gltrp;
+                log.WorkOrderTypeID = auart;
+                log.SalesOrderNo = PickJsonValue(req, "SalesOrderNo", "SourceOrderNo");
+                log.SalesLineNum = lineNum;
+                if (long.TryParse(PickJsonValue(req, "OrderID"), out long oid))
+                    log.OrderID = oid;
+
+                FillCreateOrderLogDisplayFields(log);
+
+                try { log.LogId = InsertSplitMonitorLog(log); }
+                catch (Exception exLog)
+                {
+                    systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败,
+                        "创建订单监控日志写入失败：" + exLog.Message, account, null);
+                }
+
+                if (string.IsNullOrWhiteSpace(werks))
+                {
+                    webApiResult.Msg = "工厂 Extend12 不能为空";
+                    FailCreateOrderLog(log, webApiResult.Msg);
+                    return webApiResult;
+                }
+                if (string.IsNullOrWhiteSpace(plnbez))
+                {
+                    webApiResult.Msg = "物料编码 Code 不能为空";
+                    FailCreateOrderLog(log, webApiResult.Msg);
+                    return webApiResult;
+                }
+                if (!decimal.TryParse(gamngText, out decimal gamng) || gamng <= 0)
+                {
+                    webApiResult.Msg = "数量 Qty 无效";
+                    FailCreateOrderLog(log, webApiResult.Msg);
+                    return webApiResult;
+                }
+                if (string.IsNullOrWhiteSpace(gmein))
+                    gmein = "件";
+                if (string.IsNullOrWhiteSpace(gstrp) || string.IsNullOrWhiteSpace(gltrp))
+                {
+                    webApiResult.Msg = "预开工期 PlanStartDate、交期 DeliveryDate 不能为空";
+                    FailCreateOrderLog(log, webApiResult.Msg);
+                    return webApiResult;
+                }
+
+                string url = ResolveCreateProdOrderUrl();
+                if (string.IsNullOrWhiteSpace(url))
+                {
+                    webApiResult.Msg = "未配置 SapCreateOrderUrl，且无法从 APS_InterfaceSAP 推断 MES/15 地址";
+                    FailCreateOrderLog(log, webApiResult.Msg);
+                    return webApiResult;
+                }
+
+                log.Status = 6;
+                log.StatusName = "准备推送ERP";
+                UpdateSplitMonitorLog(log);
+
+                var headers = ResolveCreateProdOrderHeaders();
+                // 出站 SAP 仍用对方字段名
+                var body = new JObject
+                {
+                    ["ZOAWFID"] = zoawfid ?? "",
+                    ["ZOAREQUESTID"] = zoarequestid ?? "",
+                    ["WERKS"] = werks,
+                    ["AUART"] = auart ?? "",
+                    ["PLNBEZ"] = plnbez,
+                    ["GMEIN"] = gmein,
+                    ["GAMNG"] = gamng,
+                    ["GSTRP"] = gstrp,
+                    ["GLTRP"] = gltrp,
+                    ["VERID"] = verid ?? ""
+                };
+
+                string bodyJson = body.ToString(Newtonsoft.Json.Formatting.None);
+
+                ServicePointManager.ServerCertificateValidationCallback =
+                    (sender, certificate, chain, sslPolicyErrors) => true;
+                ServicePointManager.SecurityProtocol =
+                    SecurityProtocolType.Tls12 | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls;
+
+                var request = (HttpWebRequest)WebRequest.Create(url);
+                request.Method = "POST";
+                request.ContentType = "application/json; charset=utf-8";
+                request.Accept = "application/json";
+                request.Timeout = 1000 * 60 * 10;
+                foreach (var kv in headers)
+                {
+                    if (!string.IsNullOrWhiteSpace(kv.Key) && kv.Value != null)
+                        request.Headers[kv.Key] = kv.Value;
+                }
+
+                byte[] buffer = Encoding.UTF8.GetBytes(bodyJson);
+                request.ContentLength = buffer.Length;
+                using (var requestStream = request.GetRequestStream())
+                {
+                    requestStream.Write(buffer, 0, buffer.Length);
+                }
+
+                string resText;
+                using (var response = (HttpWebResponse)request.GetResponse())
+                using (var responseStream = response.GetResponseStream())
+                using (var reader = new StreamReader(responseStream ?? Stream.Null, Encoding.UTF8))
+                {
+                    resText = reader.ReadToEnd();
+                }
+
+                log.Extend3 = resText;
+
+                JObject resObj;
+                try
+                {
+                    resObj = JObject.Parse(resText);
+                }
+                catch
+                {
+                    webApiResult.Msg = "SAP 返回非 JSON：" + (resText?.Length > 200 ? resText.Substring(0, 200) : resText);
+                    FailCreateOrderLog(log, webApiResult.Msg);
+                    systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败,
+                        $"创建生产订单HTTP失败 url={url} body={bodyJson} res={resText}", account, null);
+                    return webApiResult;
+                }
+
+                string type = resObj["TYPE"]?.ToString() ?? "";
+                string message = resObj["MESSAGE"]?.ToString() ?? "";
+                string aufnr = resObj["AUFNR"]?.ToString() ?? "";
+                if (!string.IsNullOrWhiteSpace(aufnr) && aufnr.All(char.IsDigit))
+                    aufnr = aufnr.TrimStart('0');
+                if (string.IsNullOrWhiteSpace(aufnr) && !string.IsNullOrWhiteSpace(resObj["AUFNR"]?.ToString()))
+                    aufnr = resObj["AUFNR"]!.ToString()!.Trim();
+                string resCode = resObj["PLNBEZ"]?.ToString() ?? plnbez;
+                if (!string.IsNullOrWhiteSpace(resCode) && resCode.All(char.IsDigit) && resCode.Length > 10)
+                    resCode = resCode.TrimStart('0');
+
+                webApiResult.Result = string.Equals(type, "S", StringComparison.OrdinalIgnoreCase);
+                webApiResult.Msg = webApiResult.Result
+                    ? (string.IsNullOrWhiteSpace(message) ? "成功" : message) + (string.IsNullOrWhiteSpace(aufnr) ? "" : "，单号=" + aufnr)
+                    : (string.IsNullOrWhiteSpace(message) ? "创建失败" : message);
+                webApiResult.Data = new
+                {
+                    OrderNo = aufnr,
+                    Code = resCode,
+                    Qty = gamng,
+                    Extend12 = werks,
+                    Unit = gmein,
+                    PlanStartDate = gstrp,
+                    DeliveryDate = gltrp,
+                    WorkOrderTypeID = auart ?? "",
+                    Msg = webApiResult.Msg,
+                    LogId = log.LogId,
+                    Request = internalReq
+                };
+
+                if (webApiResult.Result)
+                {
+                    log.Status = 3;
+                    log.StatusName = "推送成功";
+                    log.NewOrderNo = aufnr;
+                    log.Msg = webApiResult.Msg;
+                    try
+                    {
+                        SaveSplitOrder(log);
+                    }
+                    catch (Exception exLog)
+                    {
+                        systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败,
+                            $"创建订单成功但写监控日志失败 OrderNo={aufnr}：{exLog.Message}", account, null);
+                    }
+
+                    systemLog.SaveLog(SystemLog.SystemLogType.接口推送,
+                        $"创建生产订单HTTP成功 Code={plnbez} OrderNo={aufnr}", account, null);
+                    if (!string.IsNullOrWhiteSpace(aufnr))
+                    {
+                        string aufnrLocal = aufnr;
+                        string dateLocal = gstrp;
+                        _ = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                await Task.Delay(2000).ConfigureAwait(false);
+                                await GetOrderInfoByOrderNoHttp(new List<string> { aufnrLocal }, dateLocal)
+                                    .ConfigureAwait(false);
+                            }
+                            catch (Exception exRead)
+                            {
+                                systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据错误,
+                                    $"创建后读取生产订单失败 OrderNo={aufnrLocal}：{exRead.Message}", null, null);
+                            }
+                        });
+                    }
+                }
+                else
+                {
+                    FailCreateOrderLog(log, webApiResult.Msg);
+                    systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败,
+                        $"创建生产订单HTTP失败 Msg={message} body={bodyJson} res={resText}", account, null);
+                }
+            }
+            catch (WebException wex)
+            {
+                string errBody = "";
+                try
+                {
+                    if (wex.Response != null)
+                    {
+                        using var es = wex.Response.GetResponseStream();
+                        if (es != null)
+                            using (var er = new StreamReader(es, Encoding.UTF8))
+                                errBody = er.ReadToEnd();
+                    }
+                }
+                catch { /* ignore */ }
+
+                webApiResult.Msg = string.IsNullOrWhiteSpace(errBody) ? wex.Message : wex.Message + " " + errBody;
+                if (!string.IsNullOrWhiteSpace(errBody))
+                    log.Extend3 = errBody;
+                else
+                    log.Extend3 = JsonConvert.SerializeObject(new { Error = wex.Message });
+                FailCreateOrderLog(log, webApiResult.Msg);
+                systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败,
+                    "创建生产订单HTTP异常：" + webApiResult.Msg, account, null);
+            }
+            catch (Exception ex)
+            {
+                webApiResult.Msg = ex.Message;
+                log.Extend3 = JsonConvert.SerializeObject(new { Error = ex.Message });
+                FailCreateOrderLog(log, webApiResult.Msg);
+                systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败,
+                    "创建生产订单HTTP异常：" + ex.Message, account, null);
+            }
+
+            return webApiResult;
+        }
+
+        private static void FailCreateOrderLog(SplitOrderObj log, string msg)
+        {
+            try
+            {
+                log.Status = 5;
+                log.StatusName = "推送失败";
+                log.Msg = msg;
+                SaveSplitOrder(log);
+            }
+            catch (Exception ex)
+            {
+                systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败,
+                    "回写创建订单失败日志出错：" + ex.Message, null, null);
+            }
+        }
+
+        /// <summary>批量创建；全部成功才 Result=true，Msg 汇总。</summary>
+        public static WebApiResult CreateProductionOrderHttp(JArray rows, V_Dev_Account? account = null)
+        {
+            var webApiResult = new WebApiResult();
+            if (rows == null || rows.Count == 0)
+            {
+                webApiResult.Msg = "未接收到数据";
+                return webApiResult;
+            }
+
+            var list = new List<object>();
+            var msgs = new List<string>();
+            bool allOk = true;
+            foreach (var token in rows)
+            {
+                if (token is not JObject jo)
+                {
+                    allOk = false;
+                    msgs.Add("存在非对象行");
+                    continue;
+                }
+
+                var one = CreateProductionOrderHttp(jo, account);
+                list.Add(one.Data ?? new { one.Result, one.Msg });
+                msgs.Add(one.Msg);
+                if (!one.Result)
+                    allOk = false;
+            }
+
+            webApiResult.Result = allOk;
+            webApiResult.Msg = string.Join("；", msgs);
+            webApiResult.Data = list;
+            return webApiResult;
+        }
+
+        private static string ResolveCreateProdOrderUrl()
+        {
+            string cfg = AppInfo.SapCreateOrderUrl;
+            if (!string.IsNullOrWhiteSpace(cfg))
+                return cfg.Trim();
+
+            try
+            {
+                object o = SqlHelper.ExecuteScalar(
+                    SqlHelper.MSSQLConnectionString,
+                    CommandType.Text,
+                    @"
+SELECT TOP 1 APIUrl FROM dbo.APS_InterfaceSAP WITH (NOLOCK)
+WHERE Status = 1 AND APIUrl LIKE N'%/sap/int/MES/%'
+ORDER BY FID");
+                string apiUrl = o?.ToString();
+                if (string.IsNullOrWhiteSpace(apiUrl))
+                    return "https://172.26.2.209:44300/sap/int/MES/15";
+
+                return Regex.Replace(apiUrl.Trim(), @"/MES/\d+", "/MES/15", RegexOptions.IgnoreCase);
+            }
+            catch
+            {
+                return "https://172.26.2.209:44300/sap/int/MES/15";
+            }
+        }
+
+        private static Dictionary<string, string> ResolveCreateProdOrderHeaders()
+        {
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            string token = AppInfo.SapCreateOrderToken;
+            string sapClient = AppInfo.SapCreateOrderSapClient;
+            string authorization = AppInfo.SapCreateOrderAuthorization;
+
+            try
+            {
+                DataTable dt = SqlHelper.ExecuteDataTable(@"
+SELECT TOP 1 FID FROM dbo.APS_InterfaceSAP WITH (NOLOCK)
+WHERE Status = 1 AND APIUrl LIKE N'%/sap/int/MES/%'
+ORDER BY FID");
+                if (dt.Rows.Count > 0)
+                {
+                    string fid = dt.Rows[0]["FID"].ToString();
+                    DataTable dtH = SqlHelper.ExecuteDataTable(@"
+SELECT FName, DefaultValue FROM dbo.APS_InterfaceSAPInput WITH (NOLOCK)
+WHERE Status = 1 AND DataType = N'Headers' AND FID = " + fid);
+                    foreach (DataRow row in dtH.Rows)
+                    {
+                        string name = row["FName"]?.ToString();
+                        string val = row["DefaultValue"]?.ToString();
+                        if (!string.IsNullOrWhiteSpace(name) && val != null)
+                            headers[name] = val;
+                    }
+                }
+            }
+            catch { /* 库无配置时用 appsettings / 默认 */ }
+
+            if (!string.IsNullOrWhiteSpace(token))
+                headers["Token"] = token.Trim();
+            if (!string.IsNullOrWhiteSpace(sapClient))
+                headers["sap-client"] = sapClient.Trim();
+            if (!string.IsNullOrWhiteSpace(authorization))
+                headers["Authorization"] = authorization.Trim();
+
+            // Apifox 联调默认（appsettings / 库都没有时）
+            if (!headers.ContainsKey("Token"))
+                headers["Token"] = "6FA41716399D1FE193EBC3F0679C9138";
+            if (!headers.ContainsKey("sap-client"))
+                headers["sap-client"] = "700";
+            if (!headers.ContainsKey("Authorization"))
+                headers["Authorization"] = "Basic SU5UX01FUzpJbml0aWFsQDk4NzY1NDMyMTA=";
+
+            return headers;
+        }
+
+        private static string PickJsonValue(JObject req, params string[] names)
+        {
+            foreach (string name in names)
+            {
+                if (string.IsNullOrWhiteSpace(name))
+                    continue;
+                if (req.TryGetValue(name, StringComparison.OrdinalIgnoreCase, out JToken? token)
+                    && token != null
+                    && token.Type != JTokenType.Null)
+                {
+                    string s = token.Type == JTokenType.Date
+                        ? token.ToObject<DateTime>().ToString("yyyy-MM-dd")
+                        : token.ToString();
+                    if (!string.IsNullOrWhiteSpace(s))
+                        return s.Trim();
+                }
+            }
+            return "";
+        }
+
+        private static string FormatSapDate(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                return "";
+            raw = raw.Trim();
+            if (DateTime.TryParse(raw, out DateTime dt))
+                return dt.ToString("yyyy-MM-dd");
+            if (raw.Length == 8 && raw.All(char.IsDigit))
+                return raw.Substring(0, 4) + "-" + raw.Substring(4, 2) + "-" + raw.Substring(6, 2);
+            return raw;
+        }
+
+        private static void TryPreferEncoding(byte[] bytes, int codePage, ref string best, ref int bestBad)
+        {
+            try
+            {
+                string text = Encoding.GetEncoding(codePage).GetString(bytes);
+                int bad = CountReplacementChars(text);
+                if (bad < bestBad)
+                {
+                    best = text;
+                    bestBad = bad;
+                }
+            }
+            catch { /* ignore unsupported code page */ }
+        }
+
+        private static int CountReplacementChars(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return 0;
+            int n = 0;
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (text[i] == '\uFFFD')
+                    n++;
+            }
+            return n;
         }
 
         private static Dictionary<string, string?> ParseQueryStringToDictionary(string query)

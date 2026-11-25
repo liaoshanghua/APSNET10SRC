@@ -78,6 +78,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>Always</CopyToPublishDirectory>
     </Content>
+    <Content Include="Deployment\Stop-ApsThisFolder.ps1">
+      <Link>Stop-ApsThisFolder.ps1</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+    </Content>
     <Content Include="Deployment\APS-安装运行时.bat">
       <Link>APS-安装运行时.bat</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -181,6 +186,7 @@
     </PropertyGroup>
     <Copy SourceFiles="$(_DeployDir)\Test-ApsDotNetRuntime.ps1" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="false" />
     <Copy SourceFiles="$(_DeployDir)\Test-ApsListenPort.ps1" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="false" />
+    <Copy SourceFiles="$(_DeployDir)\Stop-ApsThisFolder.ps1" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="false" />
     <Copy SourceFiles="$(_DeployDir)\APS-安装运行时.bat" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="false" />
     <Copy SourceFiles="$(_DeployDir)\APS-结束旧进程.bat" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="false" />
     <Copy SourceFiles="$(_DeployDir)\APS-诊断.bat" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="false" />
@@ -225,5 +231,27 @@
     <Message Importance="high" Text="Runtime installers copied: @(_RuntimeExeFromDeploy-&gt;'%(Filename)%(Extension)', ';') @(_RuntimeExeFromDeps-&gt;'%(Filename)%(Extension)', ';')" Condition="'@(_RuntimeExeFromDeploy)' != '' Or '@(_RuntimeExeFromDeps)' != ''" />
     <Warning Condition="!Exists('$(PublishDir)System.Management.dll')" Text="发布目录缺少 System.Management.dll，CPU 授权可能读不到；请确认未在 Reactor 中排除该依赖。" />
     <Warning Condition="'@(_RuntimeExeFromDeploy)' == '' And '@(_RuntimeExeFromDeps)' == ''" Text="发布目录 runtime\ 无 .NET 安装包。请将 dotnet-runtime / aspnetcore-runtime 的 exe 放入 deps\dotnet\ 或执行 Publish-Aps.ps1 -WithRuntime。" />
+  </Target>
+
+  <!-- 发布后自动把业务 DLL 同步到同级公版 APSNET10/lib（可用 -p:SkipSyncLibToPublic=true 跳过） -->
+  <PropertyGroup>
+    <SkipSyncLibToPublic Condition="'$(SkipSyncLibToPublic)' == ''">false</SkipSyncLibToPublic>
+  </PropertyGroup>
+  <Target Name="ApsSyncLibToPublicAfterPublish"
+          AfterTargets="Publish"
+          Condition="'$(SkipSyncLibToPublic)' != 'true' AND '$(DesignTimeBuild)' != 'true' AND '$(PublishDir)' != ''">
+    <PropertyGroup>
+      <_ApsPubDir>$([System.IO.Path]::GetFullPath('$(PublishDir)'))</_ApsPubDir>
+      <_ApsSyncToPublic>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\scripts\Sync-LibToApsNet10.ps1'))</_ApsSyncToPublic>
+      <_ApsPublicRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\..\APSNET10'))</_ApsPublicRoot>
+    </PropertyGroup>
+    <Warning Condition="!Exists('$(_ApsSyncToPublic)')" Text="Skip lib sync: missing $(_ApsSyncToPublic)" />
+    <Warning Condition="Exists('$(_ApsSyncToPublic)') AND !Exists('$(_ApsPublicRoot)')" Text="Skip lib sync: APSNET10 not found at $(_ApsPublicRoot)" />
+    <Message Importance="high" Text="Publish: syncing business DLLs -&gt; APSNET10/lib from $(_ApsPubDir) ..." Condition="Exists('$(_ApsSyncToPublic)') AND Exists('$(_ApsPublicRoot)')" />
+    <!-- LogStandardErrorAsError=false：PowerShell/dotnet 警告写 stderr 时，VS 会误判失败 -->
+    <Exec Condition="Exists('$(_ApsSyncToPublic)') AND Exists('$(_ApsPublicRoot)')"
+          Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(_ApsSyncToPublic)&quot; -Configuration Release -SkipBuild -ObfuscatedLibDir &quot;$(_ApsPubDir.TrimEnd('\').TrimEnd('/'))&quot;"
+          LogStandardErrorAsError="false"
+          IgnoreStandardErrorWarningFormat="true" />
   </Target>
 </Project>

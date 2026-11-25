@@ -1,3 +1,4 @@
+using EasyManufacture.Application.Security;
 using EasyManufacture.Entitys;
 using EasyManufacture.Licence;
 using Microsoft.EntityFrameworkCore;
@@ -51,6 +52,13 @@ WHERE ProducedDate >= CAST(GETDATE() AS DATE)");
                     dataRow["ProducedQty"] = DBNull.Value;
             }
         }
+
+        var devDict = _dbContext.DevDictionaries.AsNoTracking()
+            .Where(m => m.DictionaryID == dicID)
+            .Select(m => new { m.TabelName, m.ObjectName })
+            .FirstOrDefault();
+        if (AccountDictionaryHelper.IsAccountDictionary(dicID, devDict?.TabelName, devDict?.ObjectName))
+            AccountDictionaryHelper.AppendPwdRealColumn(dt);
 
         return list1;
     }

@@ -731,6 +731,36 @@ public class AppInfo
             }
         }
         /// <summary>
+        /// 星河模具 SOAP 地址（旧 Web References XingheAIMO / MouldService.asmx）
+        /// </summary>
+        public static string MouldServiceUrl
+        {
+            get
+            {
+                string result = "";
+                if (LicenceConfig.Get("MouldServiceUrl") != null)
+                {
+                    result = LicenceConfig.Get("MouldServiceUrl").ToString();
+                }
+                return result;
+            }
+        }
+        /// <summary>
+        /// 滚动日计划等动态日期列：放假日是否隐藏列。
+        /// 配置为 1 时隐藏；为 0 等其它值不隐藏；未配置默认隐藏。
+        /// </summary>
+        public static bool HideHolidayColumn
+        {
+            get
+            {
+                var v = LicenceConfig.Get("HideHolidayColumn");
+                if (v == null) return true;
+                var s = v.ToString()?.Trim();
+                if (string.IsNullOrEmpty(s)) return true;
+                return s == "1";
+            }
+        }
+        /// <summary>
         /// SRM地址
         /// </summary>
         public static string SRMUrl
@@ -839,6 +869,38 @@ public class AppInfo
                 return dingTalk;
             }
         }
+        /// <summary>
+        /// 是否推送飞书群机器人
+        /// </summary>
+        public static bool Feishu
+        {
+            get
+            {
+                bool feishu = false;
+                if (LicenceConfig.Get("Feishu") != null)
+                {
+                    feishu = LicenceConfig.Get("Feishu").ToString() == "1";
+                }
+                return feishu;
+            }
+        }
+        /// <summary>创建生产订单成功后，立即按接口表拉取的 FID 列表（大叶默认 2=读取生产订单）</summary>
+        public static string SapReadOrderAfterCreateFids
+        {
+            get
+            {
+                string v = LicenceConfig.GetString("SapReadOrderAfterCreateFids", "2");
+                return string.IsNullOrWhiteSpace(v) ? "2" : v.Trim();
+            }
+        }
+        /// <summary>SAP HTTP 创建生产订单 URL（MES/15），空则从 APS_InterfaceSAP 推断</summary>
+        public static string SapCreateOrderUrl => LicenceConfig.GetString("SapCreateOrderUrl");
+        /// <summary>覆盖 Token；空则用读接口 Headers</summary>
+        public static string SapCreateOrderToken => LicenceConfig.GetString("SapCreateOrderToken");
+        /// <summary>覆盖 sap-client；空则用读接口 Headers</summary>
+        public static string SapCreateOrderSapClient => LicenceConfig.GetString("SapCreateOrderSapClient");
+        /// <summary>覆盖 Authorization(Basic …)；空则用读接口 Headers</summary>
+        public static string SapCreateOrderAuthorization => LicenceConfig.GetString("SapCreateOrderAuthorization");
         /// <summary>
         /// 是否配置多语言
         /// </summary>

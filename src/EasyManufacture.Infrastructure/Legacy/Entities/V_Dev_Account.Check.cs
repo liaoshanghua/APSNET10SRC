@@ -18,19 +18,55 @@ public partial class V_Dev_Account
         _ = isReadButtomRole;
 
         pwd = pwd.Trim();
-        var md5Pwd = Md5Helper.Encrypt(pwd);
         var safeAccount = account.Replace("'", "''");
-        var safePwd = pwd.Replace("'", "''");
-        var safeMd5 = md5Pwd.Replace("'", "''");
 
         const string columns =
             "Account, Name, Pwd, Status, OrganizeID, WorkFlowInstanceID, Extend1, Extend2, Extend3";
+
+        // 未配置 AES：旧逻辑
+        if (!AesPasswordHelper.IsConfigured)
+        {
+            var md5Pwd = Md5Helper.Encrypt(pwd);
+            var safePwd = pwd.Replace("'", "''");
+            var safeMd5 = md5Pwd.Replace("'", "''");
+            var legacySql = $"""
+                SELECT TOP 1 {columns}
+                FROM V_Dev_Account WITH (NOLOCK)
+                WHERE (Account = '{safeAccount}' OR Name = '{safeAccount}')
+                  AND (Pwd = '{safePwd}' OR Pwd = '{safeMd5}')
+                  AND Status = 1
+                """;
+            var legacyDt = SqlHelper.ExecuteDataTable(legacySql);
+            if ((legacyDt == null || legacyDt.Rows.Count == 0) && isAutoLogin)
+            {
+                legacyDt = SqlHelper.ExecuteDataTable($"""
+                    SELECT TOP 1 {columns}
+                    FROM V_Dev_Account WITH (NOLOCK)
+                    WHERE Account = '{safeAccount}'
+                    """);
+            }
+
+            if (legacyDt == null || legacyDt.Rows.Count == 0)
+                return null;
+
+            var legacyUser = MapRow(legacyDt.Rows[0]);
+            if (string.IsNullOrEmpty(legacyUser.Account))
+                return null;
+
+            if (!string.IsNullOrEmpty(pwd) && Md5Helper.IsMd5Hash(legacyUser.Pwd))
+            {
+                SqlHelper.ExecuteNonQuery(
+                    $"UPDATE Dev_Account SET Pwd = '{safePwd}', ModifyedOn = GETDATE() WHERE Account = '{safeAccount}'");
+                legacyUser.Pwd = pwd;
+            }
+
+            return legacyUser;
+        }
 
         var sql = $"""
             SELECT TOP 1 {columns}
             FROM V_Dev_Account WITH (NOLOCK)
             WHERE (Account = '{safeAccount}' OR Name = '{safeAccount}')
-              AND (Pwd = '{safePwd}' OR Pwd = '{safeMd5}')
               AND Status = 1
             """;
 
@@ -51,11 +87,20 @@ public partial class V_Dev_Account
         if (string.IsNullOrEmpty(user.Account))
             return null;
 
-        if (!string.IsNullOrEmpty(pwd) && Md5Helper.IsMd5Hash(user.Pwd))
+        if (!isAutoLogin)
         {
-            SqlHelper.ExecuteNonQuery(
-                $"UPDATE Dev_Account SET Pwd = '{safePwd}', ModifyedOn = GETDATE() WHERE Account = '{safeAccount}'");
-            user.Pwd = pwd;
+            if (!AesPasswordHelper.Verify(user.Pwd, pwd))
+                return null;
+
+            if (AesPasswordHelper.ShouldUpgradeToAes(user.Pwd, pwd))
+            {
+                var cipher = AesPasswordHelper.Encrypt(pwd);
+                var safeCipher = cipher.Replace("'", "''");
+                var safeAcc = user.Account.Replace("'", "''");
+                SqlHelper.ExecuteNonQuery(
+                    $"UPDATE Dev_Account SET Pwd = '{safeCipher}', ModifyedOn = GETDATE() WHERE Account = '{safeAcc}'");
+                user.Pwd = cipher;
+            }
         }
 
         return user;

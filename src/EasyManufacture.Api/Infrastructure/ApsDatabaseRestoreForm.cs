@@ -12,11 +12,13 @@ internal sealed class ApsDatabaseRestoreForm : Form
     private readonly Button _btnBrowse;
     private readonly Label _lblTarget;
     private readonly CheckBox _chkTruncateAfterRestore;
+    private readonly string _maintenancePassword;
     private readonly TextBox _txtLog;
     private readonly Button _btnRun;
 
-    public ApsDatabaseRestoreForm()
+    private ApsDatabaseRestoreForm(string maintenancePassword)
     {
+        _maintenancePassword = maintenancePassword;
         Text = "数据库还原 / 清空业务表";
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -129,8 +131,73 @@ internal sealed class ApsDatabaseRestoreForm : Form
 
     public static void ShowRestoreDialog(IWin32Window? owner)
     {
-        using var form = new ApsDatabaseRestoreForm();
+        if (!TryPromptMaintenancePassword(owner, out var password))
+            return;
+
+        using var form = new ApsDatabaseRestoreForm(password);
         form.ShowDialog(owner);
+    }
+
+    private static bool TryPromptMaintenancePassword(IWin32Window? owner, out string password)
+    {
+        password = "";
+        using var dlg = new Form
+        {
+            Text = "维护密码",
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            ClientSize = new Size(360, 128),
+            ShowInTaskbar = false
+        };
+        var lbl = new Label
+        {
+            Text = "请输入维护密码后才能打开还原/清空窗口。",
+            Location = new Point(16, 12),
+            Size = new Size(328, 32)
+        };
+        var txt = new TextBox
+        {
+            Location = new Point(16, 48),
+            Size = new Size(328, 23),
+            UseSystemPasswordChar = true
+        };
+        var ok = new Button
+        {
+            Text = "确定",
+            Location = new Point(168, 86),
+            Size = new Size(84, 28),
+            DialogResult = DialogResult.OK
+        };
+        var cancel = new Button
+        {
+            Text = "取消",
+            Location = new Point(260, 86),
+            Size = new Size(84, 28),
+            DialogResult = DialogResult.Cancel
+        };
+        dlg.AcceptButton = ok;
+        dlg.CancelButton = cancel;
+        dlg.Controls.Add(lbl);
+        dlg.Controls.Add(txt);
+        dlg.Controls.Add(ok);
+        dlg.Controls.Add(cancel);
+
+        if (dlg.ShowDialog(owner) != DialogResult.OK)
+            return false;
+
+        try
+        {
+            ApsDatabaseRestoreService.EnsureMaintenancePassword(txt.Text ?? "");
+            password = txt.Text ?? "";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(owner, ex.Message, "维护密码", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
+        }
     }
 
     private void RefreshTargetLabel()
@@ -170,6 +237,7 @@ internal sealed class ApsDatabaseRestoreForm : Form
 
     private void RunOperation()
     {
+        var password = _maintenancePassword;
         if (_rbRestore.Checked)
         {
             if (string.IsNullOrWhiteSpace(_txtBackup.Text))
@@ -193,7 +261,8 @@ internal sealed class ApsDatabaseRestoreForm : Form
             {
                 ApsDatabaseRestoreService.LaunchRestoreScript(
                     _txtBackup.Text.Trim(),
-                    _chkTruncateAfterRestore.Checked);
+                    _chkTruncateAfterRestore.Checked,
+                    password);
 
                 MessageBox.Show(this,
                     "已启动还原脚本，APS 即将退出。请在 PowerShell 窗口查看进度，完成后重新启动 APS。",
@@ -234,7 +303,7 @@ internal sealed class ApsDatabaseRestoreForm : Form
         {
             try
             {
-                var tables = ApsDatabaseRestoreService.TruncatePrefixTables();
+                var tables = ApsDatabaseRestoreService.TruncatePrefixTables(password);
                 BeginInvoke(() =>
                 {
                     _txtLog.Text += $"完成，共清空 {tables.Count} 张表：" + Environment.NewLine

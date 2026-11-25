@@ -1,4 +1,4 @@
-# Windows PowerShell 5.1 无 BOM 的 UTF-8 脚本会把中文误读为 GBK，导致字符串未闭合。
+﻿# Windows PowerShell 5.1 无 BOM 的 UTF-8 脚本会把中文误读为 GBK，导致字符串未闭合。
 # 发布/拷贝部署脚本后执行本脚本，为 Deployment 目录下所有 .ps1 写入 UTF-8 BOM。
 param(
     [string]$TargetDir = $PSScriptRoot
