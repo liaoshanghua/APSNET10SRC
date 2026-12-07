@@ -5,6 +5,7 @@
     <ProjectReference Include="..\EasyManufacture.Application\EasyManufacture.Application.csproj" />
     <ProjectReference Include="..\EasyManufacture.Domain\EasyManufacture.Domain.csproj" />
     <ProjectReference Include="..\EasyManufacture.Licence\EasyManufacture.Licence.csproj" />
+    <ProjectReference Include="..\FW.E9.Service\FW.E9.Service.csproj" />
   </ItemGroup>
   <!-- 第三方 NuGet 与 ASP.NET Core 框架引用 -->
   <ItemGroup>

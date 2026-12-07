@@ -1,4 +1,4 @@
-
+﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
@@ -12,6 +12,8 @@ EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4EF755}") = "EasyManufacture.Infrastructure", "src\EasyManufacture.Infrastructure\EasyManufacture.Infrastructure.csproj", "{C3D4E5F6-0718-4901-C234-56789ABCDEF0}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4EF755}") = "EasyManufacture.Licence", "src\EasyManufacture.Licence\EasyManufacture.Licence.csproj", "{D4E5F607-1829-4012-D345-6789ABCDEF01}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4EF755}") = "FW.E9.Service", "src\FW.E9.Service\FW.E9.Service.csproj", "{53F3395C-7C85-4354-955A-5FA31724CFD7}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956E46DE8}") = "src", "src", "{E5F60718-293A-4123-E456-789ABCDEF012}"
 EndProject
@@ -41,6 +43,10 @@ Global
 		{D4E5F607-1829-4012-D345-6789ABCDEF01}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{D4E5F607-1829-4012-D345-6789ABCDEF01}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{D4E5F607-1829-4012-D345-6789ABCDEF01}.Release|Any CPU.Build.0 = Release|Any CPU
+		{53F3395C-7C85-4354-955A-5FA31724CFD7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{53F3395C-7C85-4354-955A-5FA31724CFD7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{53F3395C-7C85-4354-955A-5FA31724CFD7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{53F3395C-7C85-4354-955A-5FA31724CFD7}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -51,5 +57,6 @@ Global
 		{B2C3D4E5-F607-4890-B123-456789ABCDEF} = {E5F60718-293A-4123-E456-789ABCDEF012}
 		{C3D4E5F6-0718-4901-C234-56789ABCDEF0} = {E5F60718-293A-4123-E456-789ABCDEF012}
 		{D4E5F607-1829-4012-D345-6789ABCDEF01} = {E5F60718-293A-4123-E456-789ABCDEF012}
+		{53F3395C-7C85-4354-955A-5FA31724CFD7} = {E5F60718-293A-4123-E456-789ABCDEF012}
 	EndGlobalSection
 EndGlobal

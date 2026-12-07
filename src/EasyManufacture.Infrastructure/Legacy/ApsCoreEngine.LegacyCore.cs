@@ -3422,6 +3422,8 @@ SELECT ROLEID FROM[dbo].[Dev_RoleMap] WHERE Account = '{0}'
         protected MSSQLCore mSSQLCore = new MSSQLCore();
         protected JObject jObject = null;
         protected int dicID = 0;
+        /// <summary>APSData 失败时的原始错误（供 APSDataExcel 写入导出文件，避免空白表）。</summary>
+        protected string lastApsDataErrorMsg = null;
     
         /// <summary>
         /// 数据集合
@@ -3507,6 +3509,7 @@ SELECT ROLEID FROM[dbo].[Dev_RoleMap] WHERE Account = '{0}'
 
             bool result = true;
             string msg = "";
+            lastApsDataErrorMsg = null;
 
           
           
@@ -3516,10 +3519,10 @@ SELECT ROLEID FROM[dbo].[Dev_RoleMap] WHERE Account = '{0}'
             //{
             //    msg = "软件授权还有"+(jDRegister.ValidityDate.AddDays(-30) - DateTime.Now.Date).TotalDays+"到期,请与软件供应商联系";
             //}
-            if (jDRegister.IsRegister == false  )
+            // 中间件不拦授权；未注册/过期仅延迟 3 秒继续访问。本机 127/::1 不睡眠。
+            if (!LicenceRuntime.IsLoopbackClient && jDRegister.IsRegister == false)
             {
-
-                return (new { result = false, msg = "软件授权已经到期或者服务器已经更换，请联系软件服务商" }).ToJSON();
+                System.Threading.Thread.Sleep(5000);
             }
            
       
@@ -6600,6 +6603,7 @@ FROM [APS_MaterialDemand]
                         {
                             msg = "没有接收到dicID,当前参数:" + BodyJson;
                             result = false;
+                            lastApsDataErrorMsg = msg;
                         }
 
                     }
@@ -6607,6 +6611,7 @@ FROM [APS_MaterialDemand]
                     {
                         msg = ex.Message;
                         result = false;
+                        lastApsDataErrorMsg = msg;
                     }
 
                 }
@@ -6614,9 +6619,12 @@ FROM [APS_MaterialDemand]
                 {
                     result = false;
                     msg = ex.Message + ex.StackTrace;
+                    lastApsDataErrorMsg = msg;
                 }
                 if (result == false)
                 {
+                    if (string.IsNullOrWhiteSpace(lastApsDataErrorMsg))
+                        lastApsDataErrorMsg = string.IsNullOrWhiteSpace(msg) ? "查询失败（无详细错误信息）" : msg;
                     dsData = new DataSet();
                     dsData.Tables.Add(new DataTable());
                     dsData.Tables.Add(new DataTable());
@@ -7293,6 +7301,7 @@ where ProducedDate>=CAST(GETDATE() AS DATE)
             }
             else
             {
+                lastApsDataErrorMsg = "未登录";
                 s = JsonConvert.SerializeObject(new
                 {
 
@@ -7309,7 +7318,7 @@ where ProducedDate>=CAST(GETDATE() AS DATE)
             return s;
         }
         //是否不需要登录就可以
-       
+        
         /// <summary>
         /// 计算日计划合计和负荷
         /// </summary>
@@ -14249,26 +14258,58 @@ WHERE YearMonth=FORMAT(GETDATE(),'yyyyMM') and  ProcessID='P202106171344021'
         {
             lstExportColumn.Clear();
             isDownload = true;
+            lastApsDataErrorMsg = null;
             // APSData 内会改写 BodyJson，拆分参数提前取出
             string exportSplitBy = null;
+            JObject joRequest = null;
             try
             {
-                var joSplit = JsonConvert.DeserializeObject(BodyJson) as JObject;
-                if (joSplit != null && joSplit["ExportSplitBy"] != null)
-                    exportSplitBy = joSplit["ExportSplitBy"].ToString()?.Trim();
+                joRequest = JsonConvert.DeserializeObject(BodyJson) as JObject;
+                if (joRequest != null && joRequest["ExportSplitBy"] != null)
+                    exportSplitBy = joRequest["ExportSplitBy"].ToString()?.Trim();
             }
             catch { /* ignore */ }
+
+            // 缺 dicID：直接导出错误 Excel，避免空白文件
+            bool hasDicId = false;
+            if (joRequest != null && joRequest["dicID"] != null
+                && !string.IsNullOrWhiteSpace(joRequest["dicID"].ToString()))
+            {
+                hasDicId = int.TryParse(joRequest["dicID"].ToString().Trim(), out _);
+            }
+            if (!hasDicId)
+            {
+                ExportErrorAsExcel(
+                    "缺少必要参数 dicID。\r\n当前请求参数："
+                    + (string.IsNullOrWhiteSpace(BodyJson) ? "(空)" : BodyJson));
+                return View("Index");
+            }
+
             ApplyApsDataExportHooks();
             try
             {
                 string s = APSData();
 
+                if (!string.IsNullOrWhiteSpace(lastApsDataErrorMsg))
+                {
+                    ExportErrorAsExcel(lastApsDataErrorMsg);
+                    return View("Index");
+                }
+
                 if (dtData == null)
                 {
-                    OutputClient(
-                        System.Text.Encoding.UTF8.GetBytes("导出失败：dtData 为空（APSData 未产出表）。dicID=" + dicID),
-                        DateTime.Now.ToString("yyyy-MM-dd-HH-mm-ss") + "-export-error.txt",
-                        "text/plain; charset=utf-8");
+                    ExportErrorAsExcel("导出失败：查询未产出数据表（dtData 为空）。dicID=" + dicID);
+                    return View("Index");
+                }
+
+                // 查询失败时 APSData 会塞空表（0 列），避免导出空白 xlsx
+                if (dtData.Columns.Count == 0)
+                {
+                    ExportErrorAsExcel(
+                        string.IsNullOrWhiteSpace(lastApsDataErrorMsg)
+                            ? ("导出失败：查询结果无列。dicID=" + dicID
+                               + "\r\n请检查字典对象、SQL/视图是否报错，以及请求参数是否完整。")
+                            : lastApsDataErrorMsg);
                     return View("Index");
                 }
 
@@ -14354,12 +14395,55 @@ WHERE YearMonth=FORMAT(GETDATE(),'yyyyMM') and  ProcessID='P202106171344021'
                     + "\r\ncols=" + (dtData?.Columns.Count ?? -1)
                     + "\r\nexportCols=" + lstExportColumn.Count
                     + "\r\n" + ex;
+                ExportErrorAsExcel(detail);
+            }
+            return View("Index");
+        }
+
+        /// <summary>
+        /// 将导出错误写入 xlsx（sheet「导出错误」），避免空白文件或 txt 不易打开。
+        /// </summary>
+        protected void ExportErrorAsExcel(string error)
+        {
+            try
+            {
+                ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
+                using var package = new ExcelPackage();
+                var ws = package.Workbook.Worksheets.Add("导出错误");
+                ws.Cells[1, 1].Value = "导出失败";
+                ws.Cells[1, 1].Style.Font.Bold = true;
+                ws.Cells[1, 1].Style.Font.Color.SetColor(System.Drawing.Color.Red);
+                ws.Cells[1, 1].Style.Font.Size = 14;
+
+                ws.Cells[3, 1].Value = "时间";
+                ws.Cells[3, 2].Value = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                ws.Cells[4, 1].Value = "dicID";
+                ws.Cells[4, 2].Value = dicID > 0 ? dicID.ToString() : "(未提供或无效)";
+                ws.Cells[5, 1].Value = "接口";
+                ws.Cells[5, 2].Value = "APSDataExcel";
+                ws.Cells[6, 1].Value = "错误信息";
+                ws.Cells[6, 1].Style.Font.Bold = true;
+                ws.Cells[7, 1].Value = string.IsNullOrWhiteSpace(error) ? "(无错误详情)" : error;
+                ws.Cells[7, 1].Style.WrapText = true;
+                ws.Cells[7, 1].Style.Font.Color.SetColor(System.Drawing.Color.DarkRed);
+                try { ws.Cells[7, 1, 7, 6].Merge = true; } catch { /* ignore */ }
+                ws.Row(7).Height = 120;
+                ws.Column(1).Width = 14;
+                ws.Column(2).Width = 60;
+
                 OutputClient(
-                    System.Text.Encoding.UTF8.GetBytes(detail),
+                    package.GetAsByteArray(),
+                    DateTime.Now.ToString("yyyy-MM-dd-HH-mm-ss") + "-export-error.xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            }
+            catch
+            {
+                // 连错误 Excel 都写不出时，退回纯文本
+                OutputClient(
+                    System.Text.Encoding.UTF8.GetBytes(error ?? "导出失败"),
                     DateTime.Now.ToString("yyyy-MM-dd-HH-mm-ss") + "-export-error.txt",
                     "text/plain; charset=utf-8");
             }
-            return View("Index");
         }
         /// <summary>
         /// 导出。请求体带 ExportSplitBy=列名 时，按该列拆成多个 xlsx 并打成 zip 下载。
@@ -24384,7 +24468,7 @@ INSERT INTO [dbo].[APS_OrganizeWorkingTimesDetail]
 SELECT '{0}',{1},'{2}',1,'{3}','{4}',GETDATE(),CASE WHEN {5}=0 THEN B.TotalPeoples ELSE {5} END,{6},'{7}',{8},{9},{6}
  from APS_WorkingTimes A
 INNER JOIN DEV_ORGANIZE B ON {1}=B.OrganizeID
-  WHERE A.WorkingTimesID='{7}' and a.extend6 is null
+  WHERE A.WorkingTimesID='{7}' and (a.extend6 is null or a.extend6='' or a.extend6='0')
 UNION ALL
 SELECT '{0}'+a.extend6,{1},'{2}',1,'{3}','{4}',GETDATE(),CASE WHEN {5}=0 THEN B.TotalPeoples ELSE {5} END,case when {6}=0 then 0 else A.TotalHour end,A.WorkingTimesID,case when {6}=0 then 0 else a.WorkHour end
 ,case when {6}=0 then 0 else a.WorkHour end,case when {6}=0 then 0 else a.TotalHour end

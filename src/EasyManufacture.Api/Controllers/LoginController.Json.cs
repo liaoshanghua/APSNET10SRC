@@ -34,7 +34,8 @@ public partial class LoginController
             }
 
             var isWeakPwd = ok && devAccount != null
-                && IsWeakPassword(ResolvePlainPasswordForStrengthCheck(devAccount));
+                && PasswordStrengthHelper.IsWeakPassword(
+                    await ResolvePlainPasswordForStrengthCheckAsync(devAccount, cancellationToken));
 
             return new JsonResult(new
             {

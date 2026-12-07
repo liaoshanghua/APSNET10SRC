@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
   将 update\ 目录中的发布包应用到当前 APS 安装目录（停服 → 覆盖 → 启动）。
@@ -55,7 +55,11 @@ function Stop-ApsProcess {
 
     $killScript = Join-Path $Root 'Test-ApsListenPort.ps1'
     if (Test-Path -LiteralPath $killScript) {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $killScript -PublishPath $Root -KillApsOnly | Out-Host
+        $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        if (-not (Test-Path -LiteralPath $psExe)) {
+            $psExe = Join-Path $env:SystemRoot 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
+        }
+        & $psExe -NoProfile -ExecutionPolicy Bypass -File $killScript -PublishPath $Root -KillApsOnly | Out-Host
         $stillListen = @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
             Where-Object { Test-ProcessFromInstallRoot -ProcessId $_.OwningProcess -InstallRoot $Root })
         if ($stillListen.Count -gt 0) {

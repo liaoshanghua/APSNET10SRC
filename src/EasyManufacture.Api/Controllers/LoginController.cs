@@ -201,7 +201,8 @@ public partial class LoginController : ControllerBase
         V_Dev_Account.SetDev_Account(HttpContext, devAccount);
         HttpContext.Session.SetString(AuthTokenResolver.SessionAccountKey, devAccount.Account);
 
-        var isWeakPwd = IsWeakPassword(ResolvePlainPasswordForStrengthCheck(devAccount));
+        var isWeakPwd = PasswordStrengthHelper.IsWeakPassword(
+            await ResolvePlainPasswordForStrengthCheckAsync(devAccount, cancellationToken));
 
         return JsonConvert.SerializeObject(new
         {
@@ -221,46 +222,25 @@ public partial class LoginController : ControllerBase
     }
 
     /// <summary>
-    /// 弱密码：长度 &lt; 6，或未同时包含字母与数字 → true；否则 false。
-    /// 拿不到明文时返回 false（避免 Session 刷新误弹）。
+    /// 优先本次提交的明文；否则 account.Pwd；仍无则从库查 Pwd 再 AES 解密判弱（Session 刷新不误判为 false）。
     /// </summary>
-    private static bool IsWeakPassword(string? plainPwd)
+    private async Task<string?> ResolvePlainPasswordForStrengthCheckAsync(
+        V_Dev_Account account,
+        CancellationToken cancellationToken)
     {
-        if (string.IsNullOrEmpty(plainPwd))
-            return false;
-        if (plainPwd.Length < 6)
-            return true;
-
-        var hasLetter = false;
-        var hasDigit = false;
-        foreach (var c in plainPwd)
-        {
-            if (char.IsLetter(c))
-                hasLetter = true;
-            else if (char.IsDigit(c))
-                hasDigit = true;
-            if (hasLetter && hasDigit)
-                return false;
-        }
-
-        return true;
-    }
-
-    /// <summary>优先用本次提交的明文；否则从库中 AES/明文还原；MD5 无法还原则返回 null。</summary>
-    private string? ResolvePlainPasswordForStrengthCheck(V_Dev_Account account)
-    {
+        string? formPwd = null;
         if (LoginFormHelper.TryReadLoginForm(HttpContext.Request, _body.BodyJson, out _, out var pwd)
             && !LoginFormHelper.IsMissingPassword(pwd))
-            return pwd;
+            formPwd = pwd;
 
         var stored = account.Pwd;
-        if (string.IsNullOrEmpty(stored))
-            return null;
-        if (AesPasswordHelper.IsAesCipher(stored))
-            return AesPasswordHelper.TryDecrypt(stored);
-        if (Md5Helper.IsMd5Hash(stored))
-            return null;
-        return stored;
+        if (string.IsNullOrEmpty(stored) && !string.IsNullOrEmpty(account.Account))
+        {
+            var dbUser = await _accountService.GetByAccountAsync(account.Account, cancellationToken);
+            stored = dbUser?.Pwd;
+        }
+
+        return PasswordStrengthHelper.ResolvePlainForStrengthCheck(formPwd, stored);
     }
 
     private static string SerializeFail(string msg, string? token) =>

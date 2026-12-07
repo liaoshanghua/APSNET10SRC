@@ -24,7 +24,7 @@ public sealed class AccountPasswordMigrateHostedService : IHostedService
         _logger = logger;
     }
 
-    public async Task StartAsync(CancellationToken cancellationToken)
+    public Task StartAsync(CancellationToken cancellationToken)
     {
         AesPasswordHelper.Configure(_options);
         if (!_options.IsConfigured || !_options.MigrateOnStartup)
@@ -33,17 +33,22 @@ public sealed class AccountPasswordMigrateHostedService : IHostedService
                 _logger.LogInformation("未配置 AccountSecurity（Enabled+16位AesKey+16位AesIV），不处理账号密码加密");
             else
                 _logger.LogInformation("MigrateOnStartup=false，跳过启动批量加密");
-            return;
+            return Task.CompletedTask;
         }
 
-        try
+        _ = Task.Run(async () =>
         {
-            await _migrator.MigrateAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "启动批量加密账号密码失败（不影响 APS 继续启动）");
-        }
+            try
+            {
+                await _migrator.MigrateAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "启动批量加密账号密码失败（不影响 APS 继续启动）");
+            }
+        }, cancellationToken);
+
+        return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

@@ -5,6 +5,7 @@ namespace EasyManufacture.Api.Infrastructure;
 internal static class ApsConsoleWindow
 {
     private const int SwHide = 0;
+    private const int SwMinimize = 6;
     private const int SwShow = 5;
 
     [DllImport("kernel32.dll")]
@@ -21,6 +22,17 @@ internal static class ApsConsoleWindow
         var handle = GetConsoleWindow();
         if (handle != IntPtr.Zero)
             ShowWindow(handle, SwHide);
+    }
+
+    /// <summary>最小化控制台（任务栏仍可见）。</summary>
+    public static void Minimize()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var handle = GetConsoleWindow();
+        if (handle != IntPtr.Zero)
+            ShowWindow(handle, SwMinimize);
     }
 
     public static void Show()

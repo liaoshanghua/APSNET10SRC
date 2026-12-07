@@ -282,6 +282,7 @@ internal sealed class ApsTrayIconHostedService : IHostedService
                 ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
 
+        /// <summary>等 Kestrel 就绪（「APS 已就绪」）后最小化控制台；托盘仍可用「显示控制台」还原。</summary>
         private static void WaitAndHideConsole(CancellationToken cancellationToken)
         {
             for (var i = 0; i < 120; i++)
@@ -290,7 +291,11 @@ internal sealed class ApsTrayIconHostedService : IHostedService
                     return;
                 if (Volatile.Read(ref _webHostReady) == 1)
                 {
-                    ApsConsoleWindow.Hide();
+                    // 稍留片刻让控制台打出「APS 已就绪，Kestrel 开始监听」
+                    Thread.Sleep(800);
+                    if (cancellationToken.IsCancellationRequested)
+                        return;
+                    ApsConsoleWindow.Minimize();
                     return;
                 }
 

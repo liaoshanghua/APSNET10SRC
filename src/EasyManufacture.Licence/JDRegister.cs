@@ -137,6 +137,8 @@ public class JDRegister
     {
         LastCheckMessage = "";
         _isReg = false;
+        // 校验失败时不残留他人授权日期（复制 ini 硬件不匹配时前端不应看到对方有效期）
+        _validityDate = string.Format("{0:yyyy-MM-dd}", DateTime.Now.AddDays(-1));
 
 #if DEBUG
         // 仅 Debug 编译本地联调免授权；Release 发布不存在此分支。
@@ -173,25 +175,27 @@ public class JDRegister
             return;
         }
 
-        _validityDate = ss[3];
-
-        if (!DateTime.TryParse(_validityDate, out var validityDate))
-        {
-            LastCheckMessage = "register.ini 授权日期无效";
-            return;
-        }
-
-        if (validityDate.Date < DateTime.Now.Date)
-        {
-            LastCheckMessage = "软件授权已过期";
-            return;
-        }
-
+        // 先校验硬件；不匹配则不露出 ini 里的有效期
         if (ss[0] != MacAddress || ss[1] != CpuID || ss[2] != "jdkj2020")
         {
             LastCheckMessage = string.IsNullOrEmpty(MacAddress) || string.IsNullOrEmpty(CpuID)
                 ? "无法读取本机 MAC/CPU，不能校验授权，请先访问 /APSAPI/GetRegister 排查"
                 : "授权与当前服务器硬件不匹配";
+            return;
+        }
+
+        if (!DateTime.TryParse(ss[3], out var validityDate))
+        {
+            LastCheckMessage = "register.ini 授权日期无效";
+            return;
+        }
+
+        // 硬件已匹配，才把有效期交给前端（含已过期提示）
+        _validityDate = ss[3];
+
+        if (validityDate.Date < DateTime.Now.Date)
+        {
+            LastCheckMessage = "软件授权已过期";
             return;
         }
 

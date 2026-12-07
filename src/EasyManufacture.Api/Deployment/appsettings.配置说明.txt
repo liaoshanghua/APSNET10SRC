@@ -44,5 +44,6 @@ appsettings.json 编辑说明（JSON 格式）
    }
    要求：Enabled=true，且 AesKey、AesIV 各恰好 16 个字符。
    首次启动会把库里明文密码批量改成 AES Base64（无 AES: 前缀）；已是密文的不再改；历史带 AES: 的会去掉前缀重写；MD5 无法启动转换。
-   未配置或 Enabled=false：登录/改密保持原明文逻辑，不做任何加密。
+   启用后：账号页 SaveData（字典 ID=3007 / Dev_Account）保存时也会把明文 Pwd 写成密文。
+   未配置或 Enabled=false：登录/改密/SaveData 保持原明文逻辑，不做任何加密。
    多台 APS 连同一库时密钥必须一致。

@@ -1,4 +1,4 @@
-﻿# 检查 appsettings 中配置的 Kestrel 端口是否已被占用
+# 检查 appsettings 中配置的 Kestrel 端口是否已被占用
 # 退出码: 0=可用 1=被占用（其他程序占用，本目录 APS 无法释放）
 # -KillApsOnly: 结束本安装目录的 APS 进程（含未监听端口的残留），再确认端口可用
 param(

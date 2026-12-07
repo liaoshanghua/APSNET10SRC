@@ -20,13 +20,10 @@ public partial class ApsCoreEngine
     /// </summary>
     public string APSDataCore()
     {
-        if (!_jdRegister.IsRegister)
+        // 中间件不拦授权；未注册/过期仅延迟 3 秒。本机 127/::1 不睡眠。
+        if (!LicenceRuntime.IsLoopbackClient && !_jdRegister.IsRegister)
         {
-            return JsonConvert.SerializeObject(new
-            {
-                result = false,
-                msg = "软件授权已经到期或者服务器已经更换，请联系软件服务商"
-            });
+            System.Threading.Thread.Sleep(3000);
         }
 
         var result = true;

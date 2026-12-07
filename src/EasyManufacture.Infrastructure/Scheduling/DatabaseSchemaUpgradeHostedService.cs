@@ -27,7 +27,19 @@ public sealed class DatabaseSchemaUpgradeHostedService : IHostedService
             return Task.CompletedTask;
         }
 
-        DatabaseSchemaUpgrader.Run(_logger);
+        // 库连不上或脚本慢时不挡 Kestrel 就绪
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                DatabaseSchemaUpgrader.Run(_logger);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "数据库结构自检后台执行失败（不影响监听）");
+            }
+        }, cancellationToken);
+
         return Task.CompletedTask;
     }
 

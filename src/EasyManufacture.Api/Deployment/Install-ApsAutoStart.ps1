@@ -1,4 +1,4 @@
-﻿# Register APS auto-start tasks (ASCII-only script for Windows PowerShell 5.1 encoding safety)
+# Register APS auto-start tasks (ASCII-only script for Windows PowerShell 5.1 encoding safety)
 # 1) APS       - ONSTART as SYSTEM
 # 2) APS-Logon - ONLOGON as current user (tray)
 # Admin: powershell -ExecutionPolicy Bypass -File .\Install-ApsAutoStart.ps1
@@ -125,8 +125,8 @@ $batLines = @(
     '@echo off',
     'cd /d "%~dp0"',
     'if not exist logs mkdir logs',
-    'if exist "%~dp0Install-ApsDependencies.ps1" (',
-    '  powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0Install-ApsDependencies.ps1" >> logs\deps-console.log 2>&1',
+    'if exist "%~dp0Install-ApsDependencies.ps1" if exist "%~dp0Aps-PowerShell.cmd" (',
+    '  call "%~dp0Aps-PowerShell.cmd" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0Install-ApsDependencies.ps1" >> logs\deps-console.log 2>&1',
     ')',
     'set ASPNETCORE_ENVIRONMENT=Production',
     ("set ASPNETCORE_URLS=http://0.0.0.0:{0}" -f $Port),

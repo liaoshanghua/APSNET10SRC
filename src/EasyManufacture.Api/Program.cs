@@ -160,9 +160,8 @@ try
     {
         return async context =>
         {
-            var register = context.RequestServices.GetRequiredService<JDRegister>();
             var mw = new LicenceSecurityMiddleware(next);
-            await mw.InvokeAsync(context, register);
+            await mw.InvokeAsync(context);
         };
     });
     app.Use((RequestDelegate next) =>
@@ -216,7 +215,24 @@ try
 
     app.Lifetime.ApplicationStarted.Register(() =>
     {
+        // Console 直打，避免仅依赖 ILogger 时看起来像“卡在预压缩”
+        Console.WriteLine();
+        Console.WriteLine("============================================");
+        Console.WriteLine("  APS 已就绪，Kestrel 开始监听");
+        Console.WriteLine("  可访问 /APSAPI/Ping 做健康检查");
+        Console.WriteLine("============================================");
+        Console.WriteLine();
         app.Logger.LogInformation("APS 已就绪，Kestrel 开始监听");
+        // 托盘 HideConsoleOnStart=true 时由 ApsTrayIconHostedService 在就绪后最小化；
+        // 此处作兜底。APS_KEEP_CONSOLE=1 可保留前台窗口。
+        if (!string.Equals(Environment.GetEnvironmentVariable("APS_KEEP_CONSOLE"), "1", StringComparison.OrdinalIgnoreCase))
+        {
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(800).ConfigureAwait(false);
+                ApsConsoleWindow.Minimize();
+            });
+        }
     });
 
     var urls = app.Configuration["Kestrel:Endpoints:Http:Url"] ?? "http://0.0.0.0:9999";
