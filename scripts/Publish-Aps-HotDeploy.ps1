@@ -38,6 +38,8 @@ param(
 
     [switch] $CompressWwwroot,
 
+    [switch] $SkipSyncLibToPublic,
+
     [switch] $Confirm
 )
 
@@ -53,6 +55,7 @@ if (-not $SkipPublish) {
     )
     if ($WithRuntime) { $publishArgs += '-WithRuntime' }
     if ($CompressWwwroot) { $publishArgs += '-CompressWwwroot' }
+    if ($SkipSyncLibToPublic) { $publishArgs += '-SkipSyncLibToPublic' }
 
     Write-Host ">>> 发布 APS -> $PublishOutput" -ForegroundColor Cyan
     & (Join-Path $PSScriptRoot 'Publish-Aps.ps1') @publishArgs

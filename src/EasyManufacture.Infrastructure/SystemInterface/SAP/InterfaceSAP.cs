@@ -451,7 +451,7 @@ WHERE datepart(hour,getdate())>=StartHour and datepart(hour,getdate())<EndHour
         /// <param name="InterfaceName">接口名称</param>
         /// <param name="InterfaceDescription">接口描述</param>
         /// <param name="ThreadGroup">接口分组</param>
-        private static async void GetWebAPI(DataTable dataTable2, DataTable dataTable3, DataTable dataTable4, DataRow row, string InterfaceName, string InterfaceDescription, string ThreadGroup, string FID)
+        private static async Task GetWebAPI(DataTable dataTable2, DataTable dataTable3, DataTable dataTable4, DataRow row, string InterfaceName, string InterfaceDescription, string ThreadGroup, string FID)
         {
             // 使用线程安全的方式访问 ConcurrentDictionary
             List<RuningInterFace> threadList;

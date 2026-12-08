@@ -1,8 +1,10 @@
-# APSNET10 Api -> EasyManufacture.Net10 (Api maintained in public repo)
-# Does NOT overwrite EasyManufacture.Api.csproj (public uses lib/, source uses ProjectReference)
+# 公版 APSNET10 Api -> 源码版 EasyManufacture.Net10
+# 默认：只同步 Legacy/APSAPIController.LegacyBusiness.cs
+# 全量 Api 目录同步（不含 csproj / Lib*.props）：加 -Full
 
 param(
     [string]$ApsNet10Root = '',
+    [switch]$Full,
     [switch]$WhatIf
 )
 
@@ -23,7 +25,32 @@ if (-not (Test-Path -LiteralPath $apiDest)) {
     throw "Source Api folder not found: $apiDest"
 }
 
-Write-Host "Sync Api: $apiSrc -> $apiDest" -ForegroundColor Cyan
+$relLegacy = 'Legacy\APSAPIController.LegacyBusiness.cs'
+
+if (-not $Full) {
+    $srcFile = Join-Path $apiSrc $relLegacy
+    $destFile = Join-Path $apiDest $relLegacy
+    if (-not (Test-Path -LiteralPath $srcFile)) {
+        throw "Source file not found: $srcFile"
+    }
+    Write-Host "Sync (default): $relLegacy" -ForegroundColor Cyan
+    Write-Host "  from: $srcFile" -ForegroundColor DarkGray
+    Write-Host "  to:   $destFile" -ForegroundColor DarkGray
+    if ($WhatIf) {
+        Write-Host "[WhatIf] would copy 1 file" -ForegroundColor Yellow
+    }
+    else {
+        $destDir = Split-Path $destFile -Parent
+        if (-not (Test-Path -LiteralPath $destDir)) {
+            New-Item -ItemType Directory -Path $destDir -Force | Out-Null
+        }
+        Copy-Item -LiteralPath $srcFile -Destination $destFile -Force
+        Write-Host "Done." -ForegroundColor Green
+    }
+    return
+}
+
+Write-Host "Sync Api FULL: $apiSrc -> $apiDest" -ForegroundColor Cyan
 Write-Host "Skip: EasyManufacture.Api.csproj, LibRefs.props, LibRuntime.props" -ForegroundColor DarkGray
 
 $robocopyArgs = @(

@@ -57,12 +57,17 @@ cd EasyManufacture.Net10
 .\scripts\Download-DotNetRuntimePack.ps1 -OutputDir ".\deps\dotnet"
 # 2) 之后 publish 会自动复制到 publish\api\runtime\
 .\scripts\Publish-Aps.ps1 -OutputDir ".\publish\api"
+# 发布成功后自动把业务 DLL 同步到同级公版 APSNET10/lib（csproj AfterPublish）
+# 不需要同步时加：-SkipSyncLibToPublic
 
 # 方式 B：发布时顺带下载（等价于先填 deps\dotnet 再 publish）
 .\scripts\Publish-Aps.ps1 -OutputDir ".\publish\api" -WithRuntime
 
 # 方式 C：仅发布（服务器需已装 .NET 10）
 .\scripts\Publish-Aps.ps1 -OutputDir ".\publish\api"
+
+# 仅同步 DLL（不发布）：
+.\scripts\Sync-LibToApsNet10.ps1
 ```
 
 **离线 runtime 统一目录**（`*.exe` 不提交 Git）：

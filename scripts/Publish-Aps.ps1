@@ -1,9 +1,11 @@
 # 一键发布 APS（含部署脚本，发布目录可直接拷到服务器运行）
+# 默认在发布成功后，将业务 DLL 同步到同级公版 APSNET10/lib（可用 -SkipSyncLibToPublic 跳过）
 
 param(
     [string]$OutputDir = (Join-Path $PSScriptRoot '..\publish\api'),
     [switch]$WithRuntime,
     [switch]$CompressWwwroot,
+    [switch]$SkipSyncLibToPublic,
     [ValidateSet('x64', 'x86', 'arm64')]
     [string]$Arch = 'x64'
 )
@@ -59,7 +61,13 @@ if ($WithRuntime -and -not (Test-RuntimePackComplete $depsRuntime)) {
 }
 
 Write-Host "Publishing APS -> $OutputDir" -ForegroundColor Cyan
-dotnet publish $apiProject -c Release -o $OutputDir
+# MSBuild AfterTargets=Publish 会同步到 APSNET10/lib；脚本末尾不再重复
+# 若不要同步：加 -SkipSyncLibToPublic，并传 -p:SkipSyncLibToPublic=true
+$publishArgs = @($apiProject, '-c', 'Release', '-o', $OutputDir)
+if ($SkipSyncLibToPublic) {
+    $publishArgs += '-p:SkipSyncLibToPublic=true'
+}
+dotnet publish @publishArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $ensureBom = Join-Path $root 'src\EasyManufacture.Api\Deployment\Ensure-DeploymentPs1Utf8Bom.ps1'
@@ -111,3 +119,12 @@ elseif (-not $WithRuntime) {
 
 Write-Host ''
 Write-Host "Server: copy folder -> run APS-启动.bat (port 9999)" -ForegroundColor Cyan
+
+if ($SkipSyncLibToPublic) {
+    Write-Host ''
+    Write-Host 'Skipped Sync-LibToApsNet10 (-SkipSyncLibToPublic / -p:SkipSyncLibToPublic=true).' -ForegroundColor DarkGray
+}
+else {
+    Write-Host ''
+    Write-Host 'Business DLLs synced to APSNET10/lib by publish target (if APSNET10 is sibling).' -ForegroundColor Green
+}
