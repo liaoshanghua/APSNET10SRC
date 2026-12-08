@@ -481,6 +481,7 @@ WHERE datepart(hour,getdate())>=StartHour and datepart(hour,getdate())<EndHour
                 Dictionary<string, KeyValueObj> keyValueParams = new Dictionary<string, KeyValueObj>();
                 Dictionary<string, object> jsonBody = new Dictionary<string, object>();
                 string bodyString = "";
+                KeyValueObj bodyStringCycle = null;
                 DataTable dtDataSource = null;//数据源
                 List<string> listField = new List<string>();//对应的接口字段
                 foreach (DataRow row1 in dataRows)
@@ -640,6 +641,16 @@ WHERE datepart(hour,getdate())>=StartHour and datepart(hour,getdate())<EndHour
                             if (string.IsNullOrEmpty(FName) && !string.IsNullOrEmpty(DefaultValue))
                             {
                                 bodyString = DefaultValue;
+                                if (row1["IsCycle"].ToString().ToLower() == "true")
+                                {
+                                    bodyStringCycle = new KeyValueObj
+                                    {
+                                        Value = DefaultValue,
+                                        IsCycle = true,
+                                        CycleFieldName = row1["CycleFieldName"].ToString(),
+                                        SkipRows = string.IsNullOrEmpty(row1["SkipRows"].ToString()) ? 1 : (int)row1["SkipRows"]
+                                    };
+                                }
                             }
 
                             // fun003.SetValue(FName, keyValuePairs[FName]);//指定值
@@ -876,7 +887,7 @@ WHERE datepart(hour,getdate())>=StartHour and datepart(hour,getdate())<EndHour
                 {
 
                     //systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据, InterfaceDescription + "WebAPI开始触发00000" + DateTime.Now, null, null);
-                    await WebAPIInvoke(dataTable3, dataTable4, row, InterfaceDescription, row, true, keyValueHeader, keyValueBody, keyValueParams, ThreadGroup, FID, jsonBody, bodyString, dtDataSource);
+                    await WebAPIInvoke(dataTable3, dataTable4, row, InterfaceDescription, row, true, keyValueHeader, keyValueBody, keyValueParams, ThreadGroup, FID, jsonBody, bodyString, dtDataSource, bodyStringCycle);
 
                 }
 
@@ -1902,6 +1913,85 @@ END
             return value;
         }
         /// <summary>
+        /// 按点分隔的 JSON 路径读取分页字段。对于单字段 Body，路径可带上 Body 字段名前缀。
+        /// </summary>
+        private static JToken GetJsonPathValue(JToken root, string path, string rootName = null)
+        {
+            string[] segments = GetJsonPathSegments(path, rootName);
+            JToken current = root;
+            foreach (string segment in segments)
+            {
+                if (current is JObject currentObject)
+                {
+                    current = currentObject[segment];
+                }
+                else if (current is JArray currentArray && int.TryParse(segment, out int index) && index >= 0 && index < currentArray.Count)
+                {
+                    current = currentArray[index];
+                }
+                else
+                {
+                    current = null;
+                }
+
+                if (current == null)
+                {
+                    throw new InvalidOperationException($"分页字段路径 '{path}' 不存在。");
+                }
+            }
+
+            return current;
+        }
+
+        /// <summary>
+        /// 按点分隔的 JSON 路径更新分页字段。
+        /// </summary>
+        private static void SetJsonPathValue(JObject root, string path, int value, string rootName = null)
+        {
+            string[] segments = GetJsonPathSegments(path, rootName);
+            JObject current = root;
+            for (int i = 0; i < segments.Length - 1; i++)
+            {
+                if (current[segments[i]] is not JObject child)
+                {
+                    throw new InvalidOperationException($"分页字段路径 '{path}' 的中间节点 '{segments[i]}' 不存在或不是 JSON 对象。");
+                }
+
+                current = child;
+            }
+
+            string leaf = segments[segments.Length - 1];
+            if (current[leaf] == null)
+            {
+                throw new InvalidOperationException($"分页字段路径 '{path}' 不存在。");
+            }
+
+            current[leaf] = value;
+        }
+
+        private static string[] GetJsonPathSegments(string path, string rootName)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                throw new InvalidOperationException("分页字段路径未配置。");
+            }
+
+            string[] segments = path.Split('.');
+            if (!string.IsNullOrEmpty(rootName) && segments.Length > 1 &&
+                string.Equals(segments[0], rootName, StringComparison.OrdinalIgnoreCase))
+            {
+                segments = segments.Skip(1).ToArray();
+            }
+
+            if (segments.Length == 0 || segments.Any(string.IsNullOrWhiteSpace))
+            {
+                throw new InvalidOperationException($"分页字段路径 '{path}' 格式无效。");
+            }
+
+            return segments;
+        }
+
+        /// <summary>
         /// 执行WEBAPI接口
         /// </summary>
         /// <param name="dataTable3">输出表</param>
@@ -1919,7 +2009,7 @@ END
         /// <param name="bodyString"></param>
         /// <param name="dtDataSource">数据源</param>
         /// <returns></returns>
-        private async static Task WebAPIInvoke(DataTable dataTable3, DataTable dataTable4, DataRow row, string InterfaceDescription, DataRow rowInput, bool isDelete, Dictionary<string, KeyValueObj> keyValuesHeaders, Dictionary<string, KeyValueObj> keyValueBody, Dictionary<string, KeyValueObj> keyValueParams, string ThreadGroup, string FID, Dictionary<string, object> jsonBody, string bodyString, DataTable dtDataSource)
+        private async static Task WebAPIInvoke(DataTable dataTable3, DataTable dataTable4, DataRow row, string InterfaceDescription, DataRow rowInput, bool isDelete, Dictionary<string, KeyValueObj> keyValuesHeaders, Dictionary<string, KeyValueObj> keyValueBody, Dictionary<string, KeyValueObj> keyValueParams, string ThreadGroup, string FID, Dictionary<string, object> jsonBody, string bodyString, DataTable dtDataSource, KeyValueObj bodyStringCycle)
         {
             RuningInterFace thisRuningThread = null;
 
@@ -1949,6 +2039,7 @@ END
                 int cycleIndex = -1;
                 string cycleName = "";
                 string CycleFieldName = "";
+                bool isBodyStringCycle = bodyStringCycle?.IsCycle == true;
                 foreach (string key in keyValueParams.Keys)
                 {//部分旧的分页在上面URL上，这部分新的分页在body里，循环字段分为两种，一种是直接在URL上，另一种是在body里
                     if (keyValueParams[key].IsCycle == false)
@@ -1982,13 +2073,18 @@ END
                         {
                             string jsonString = jsonBody[cycleName].ToString();
                             JObject jsonObj = JObject.Parse(jsonString);
-
-
-                            cycleIndex = int.Parse(jsonObj[CycleFieldName].ToString());
+                            cycleIndex = int.Parse(GetJsonPathValue(jsonObj, CycleFieldName, cycleName).ToString());
                         }
                        
                     }
 
+                }
+                if (isBodyStringCycle)
+                {
+                    cycleName = "__rawBodyCycle";
+                    CycleFieldName = bodyStringCycle.CycleFieldName;
+                    JObject bodyJson = JObject.Parse(bodyString);
+                    cycleIndex = int.Parse(GetJsonPathValue(bodyJson, CycleFieldName).ToString());
                 }
                 bool isRead = true;
 
@@ -2018,7 +2114,14 @@ WHERE DATA_TYPE = 'datetime'
                     bool isPage = false;
                     //目前只发现通过keyValueParams需要循环，只实现这个功能
                     string url2 = url;
-                    if (string.IsNullOrEmpty(CycleFieldName))
+                    if (isBodyStringCycle)
+                    {
+                        JObject bodyJson = JObject.Parse(bodyString);
+                        SetJsonPathValue(bodyJson, CycleFieldName, cycleIndex * bodyStringCycle.SkipRows);
+                        bodyString = bodyJson.ToString(Newtonsoft.Json.Formatting.None);
+                        isPage = true;
+                    }
+                    else if (string.IsNullOrEmpty(CycleFieldName))
                     {//本身已经是分页循环的字段了,直接取前的值就行了
                         if (string.IsNullOrEmpty(cycleName))
                         {
@@ -2039,7 +2142,7 @@ WHERE DATA_TYPE = 'datetime'
                     {
                         string jsonString = jsonBody[cycleName].ToString();
                         JObject jsonObj = JObject.Parse(jsonString);
-                        jsonObj[CycleFieldName] = cycleIndex * keyValueBody[cycleName].SkipRows; 
+                        SetJsonPathValue(jsonObj, CycleFieldName, cycleIndex * keyValueBody[cycleName].SkipRows, cycleName);
                         jsonBody[cycleName] = jsonObj;
                         isPage = true;
                     }
@@ -2157,6 +2260,14 @@ WHERE DATA_TYPE = 'datetime'
                                     if (outputName.Length == 2)
                                     {
                                         jArray1 = jObject[outputName[0]][outputName[1]] as JArray;
+                                    }
+                                    else if (outputName.Length == 3)
+                                    {
+                                        jArray1 = jObject[outputName[0]][outputName[1]][outputName[2]] as JArray;
+                                    }
+                                    else if (outputName.Length == 4)
+                                    {
+                                        jArray1 = jObject[outputName[0]][outputName[1]][outputName[2]][outputName[3]] as JArray;
                                     }
                                     else
                                     {
