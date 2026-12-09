@@ -1,6 +1,6 @@
 using EasyManufacture.Infrastructure.Legacy;
 using EastSap = EasyManufacture.Infrastructure.SystemInterface.EAST.SAP;
-using EasyManufacture.Infrastructure.SystemInterface.IoT;
+
 using EasyManufacture.Infrastructure.SystemInterface.JG;
 using EasyManufacture.Infrastructure.XingheAIMO;
 using EasyManufacture.Licence;
@@ -105,7 +105,7 @@ public sealed class GlobalLegacyPushTypeJob
     {
         try
         {
-            AliCloudIoT.Main();
+       
             _systemLog.SaveLog(SystemLog.SystemLogType.接口访问, "阿里访问成功", null, null);
         }
         catch (Exception ex)

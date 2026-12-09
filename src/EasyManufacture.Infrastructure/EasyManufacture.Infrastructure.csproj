@@ -10,20 +10,18 @@
   <!-- 第三方 NuGet 与 ASP.NET Core 框架引用 -->
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="Dapper" Version="2.1.79" />
-    <PackageReference Include="Microsoft.Data.SqlClient" Version="7.0.1" />
+    <PackageReference Include="Dapper" Version="2.1.100" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.8" />
-    <PackageReference Include="EPPlus" Version="7.5.2" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.8" />
-    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.8" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="11.0.1" />
+    <PackageReference Include="EPPlus" Version="8.7.3" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="11.0.1" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageReference Include="NPOI" Version="2.7.5" />
-    <PackageReference Include="iTextSharp" Version="5.5.13.4" />
-    <PackageReference Include="StackExchange.Redis" Version="2.8.58" />
-    <PackageReference Include="AlibabaCloud.SDK.Iot20180120" Version="2.1.2" />
-    <PackageReference Include="AlibabaCloud.OpenApiClient" Version="0.1.11" />
-    <PackageReference Include="System.Configuration.ConfigurationManager" Version="10.0.0" />
+    <PackageReference Include="NPOI" Version="2.8.1" />
+    <PackageReference Include="iTextSharp" Version="5.5.13.7" />
+    <PackageReference Include="StackExchange.Redis" Version="3.5.0" />
+    <PackageReference Include="System.Configuration.ConfigurationManager" Version="11.0.1" />
   </ItemGroup>
   <!-- 本地 libs 目录下的原生程序集（SAP RFC、金蝶 WebApi SDK） -->
   <ItemGroup>

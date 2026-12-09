@@ -903,7 +903,7 @@ StackTrace:
               
                 systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据错误, "GetWebAPI111" + InterfaceDescription + ex.StackTrace, null, null);
                 thisRuningThread.RuningCount = -100;
-                thisRuningThread.ErrorMsg=ex.Message;
+                thisRuningThread.ErrorMsg= ex.ToString();
             }
             finally
             {
@@ -2798,7 +2798,7 @@ INSERT INTO [dbo].[APS_InterfaceSAPOutputDetail]
                                     isRead = false;
                                     systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据错误, "WebAPIInvoke2" + InterfaceDescription + ex.Message + "接口返回数据：", null, null);
                                     thisRuningThread.RuningCount = -100;
-                                    thisRuningThread.ErrorMsg = ex.Message;
+                                    thisRuningThread.ErrorMsg = inputParameters + "|"+res + ex.ToString();
                                 }
 
                             }
@@ -2838,7 +2838,7 @@ INSERT INTO [dbo].[APS_InterfaceSAPOutputDetail]
 
                 systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据错误, InterfaceDescription + "接口获取数据错误，" + ex.Message + ex.StackTrace + DateTime.Now, null, null);
                 thisRuningThread.RuningCount = -100;
-                thisRuningThread.ErrorMsg = ex.Message;
+                thisRuningThread.ErrorMsg = ex.ToString();
             }
             finally
             {

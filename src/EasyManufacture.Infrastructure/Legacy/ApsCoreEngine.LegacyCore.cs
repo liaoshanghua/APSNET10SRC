@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;
 using NPOI.OpenXmlFormats.Vml;
-using NPOI.XSSF.UserModel.Charts;
+
 using OfficeOpenXml;
 using OfficeOpenXml.Style;
 using StackExchange.Redis;
@@ -6446,142 +6446,15 @@ left join APS_Process d on d.ProcessID = a.ProcessID
                                 }
                             }
 
-                            else if (dicID == 9014)
-                            {//金羚恩平注塑周计划
+               
 
-
-                                for (int i = 0; i < 45; i++)
-                                {
-                                    dsData.Tables[0].Columns.Add(string.Format("{0:MM-dd}", DateTime.Now.AddDays(i)));
-
-                                }
-                                DataTable dataTable9014 = SqlHelper.ExecuteDataTable(@"
-SELECT MaterialID,cast(DemandQty as real) as DemandQty,DemandDay 
-FROM [APS_MaterialDemand]
-
-");
-                                foreach (DataRow dataRow in dsData.Tables[0].Rows)
-                                {
-                                    DateTime dateTime = DateTime.Now.Date;
-                                    for (int i = 0; i < 45; i++)
-                                    {
-                                        DataRow[] dataRows = dataTable9014.Select("MaterialID=" + dataRow["MaterialID"] + " AND DemandDay='" + dateTime + "'");
-                                        if (dataRows.Length > 0)
-                                        {
-                                            dataRow[string.Format("{0:MM-dd}", DateTime.Now.AddDays(i))] = dataRows[0]["DemandQty"].ToString();
-                                        }
-
-                                        dateTime = dateTime.AddDays(1);
-                                    }
-                                }
-
-                            }
-
-                            //else if(dicID==5650)
-                            //{
-                            //    ds.Tables[0].Columns.Add("Summary", typeof(bool));
-                            //    for(int i=0;i<ds.Tables[0].Rows.Count;i++)
-                            //    {
-                            //        if(i>0&&i%10==0)
-                            //        {
-                            //            ds.Tables[0].Rows[i]["Summary"] = true;
-                            //            ds.Tables[0].Rows[i]["GroupCabinet"] = "EK-M550B IP 套装（北京锋尚） 小料包EK-M550B IP 套装（北京锋尚） 小料包<span color='red'>red</span>";
-                            //        }
-                            //        else
-                            //        {
-                            //            ds.Tables[0].Rows[i]["Summary"] = false;
-                            //        }
-                            //    }
-                            //}
+                    
                          
                             if (dsData.Tables[0].Columns.Contains("update") == false)
                             {
                                 dsData.Tables[0].Columns.Add("update", typeof(bool));
                             }
-                            string GroupCabinet = "";
-                            // int rowIndex = 1;
-                            // foreach (DataRow dataRow3 in ds.Tables[0].Rows)
-                            // decimal sum11,sum12,sum13,sum14,sum15;//合计1，2，3
-                            Dictionary<string, List<decimal>> dicSum = new Dictionary<string, List<decimal>>();
-                            if (dicID == 6676)
-
-                            {
-                                for (int rowIndex = 0; rowIndex < dsData.Tables[0].Rows.Count; rowIndex++)
-                                {
-                                    DataRow dataRow3 = dsData.Tables[0].Rows[rowIndex];
-                                
-                                    //foreach (var n in mSSQLCore.Dev_DictionaryFields.Where(m => m.Formatter!=""&& m.Formatter!=null))
-                                    //{
-                                    //    try
-                                    //    {
-                                    //        object value= dataRow3[n.ParameterName];
-                                    //                  ds.Tables[0].Columns[0].DataType = typeof(string);
-                                    //        dataRow3[n.ParameterName] = string.Format(n.Formatter, dataRow3[n.ParameterName]);
-
-                                    //    }
-                                    //    catch(Exception ex)
-                                    //    {
-
-                                    //    }
-                                    //}
-
-                                    if (GroupCabinet == "")
-                                    {//第一次读取
-                                        GroupCabinet = dataRow3["GroupCabinet"].ToString();
-
-                                    }
-
-                                    //美国放未生产数（2），美国加州待包数（3），空运放待出货(1)
-                                    if (GroupCabinet != dataRow3["GroupCabinet"].ToString())
-                                    {//加一行
-
-                                        foreach (var obj in dicSum)
-                                        {
-                                            DataRow newRow = dsData.Tables[0].NewRow();
-                                            dsData.Tables[0].Rows.InsertAt(newRow, rowIndex);
-                                            newRow["SaleTo"] = obj.Key + "合计:";
-                                            newRow["OweStockOutQty"] = obj.Value[0];
-                                            newRow["Extend1"] = obj.Value[1];
-                                            newRow["Extend2"] = obj.Value[2];
-                                            newRow["Extend3"] = obj.Value[3];
-                                            newRow["Extend4"] = obj.Value[4];
-                                            rowIndex++;
-                                        }
-
-                                        //if(dicSum["空运"] >0)
-                                        //{//待出货
-                                        //    newRow["OweStockOutQty"] = dicSum["空运"];
-                                        //}
-
-                                        //if (dicSum.ContainsKey("美国")&& dicSum["美国"]>0)
-                                        //{//待出货
-                                        //    newRow["Extend1"] = string.Format("{0:F2}", dicSum["美国"]);
-                                        //}
-                                        //else if(dicSum.Count>1)
-                                        //{
-                                        //    newRow["Extend1"] = string.Format("{0:F2}", dicSum.ToList()[1].Value);
-                                        //}
-                                        //if (dicSum.ContainsKey("美国加州") && dicSum["美国加州"] > 0)
-                                        //{//待出货
-                                        //    newRow["Extend2"] = string.Format("{0:F2}", dicSum["美国加州"]);
-                                        //}
-                                        //newRow["SaleTo"]= "合计:";
-                                        //rowIndex++;
-                                        GroupCabinet = dataRow3["GroupCabinet"].ToString();
-                                        //dicSum = new Dictionary<string, decimal>();
-                                        //dicSum.Add("空运", 0);
-                                        // dicSum.Add("美国", 0);
-                                        dicSum = new Dictionary<string, List<decimal>>();
-                                        GetSum(dicSum, dataRow3);
-                                    }
-                                    else
-                                    {
-                                        GetSum(dicSum, dataRow3);
-
-                                    }
-                                }
-                            }
-
+                        
 
                             if (jObject.ContainsKey("excelIndex") == false || (jObject.ContainsKey("excelIndex") == true && int.Parse(jObject["excelIndex"].ToString()) < 0))
                             {
@@ -6678,26 +6551,8 @@ order by id desc");
 
                     }
                 }
-                if (dicID == 5043 && dsData.Tables[0].Rows.Count == 0)
-                {
-
-                    for (int i = 0; i < 5000; i++)
-                    {
-                        DataRow dataRow = dsData.Tables[0].NewRow();
-                        dsData.Tables[0].Rows.Add(dataRow);
-                    }
-                }
-                if (dicID == 7812)
-                {
-
-                    for (int i = 0; i < 500; i++)
-                    {
-                        DataRow dataRow = dsData.Tables[0].NewRow();
-                        dsData.Tables[0].Rows.Add(dataRow);
-                    }
-                }
-                Luckysheet luckysheet = new Luckysheet();
-                Luckysheet.Sheet sheet = new Luckysheet.Sheet();
+        
+         
                 try
                 {
                     dtData = dsData.Tables[0];
@@ -6944,34 +6799,30 @@ SELECT  ''[Code]
                 {
                    
                     List<Dictionary<string, object>> keyValuePairs = new List<Dictionary<string, object>>();
-                    var keys = mSSQLCore.Dev_DictionaryFields.Where(m => m.DictionaryID == dicID).ToList();
+                    var fieldByParameterName = new Dictionary<string, Dev_DictionaryField>(StringComparer.Ordinal);
+                    foreach (var field in mSSQLCore.Dev_DictionaryFields)
+                    {
+                        // 保留原 FirstOrDefault 的行为：重名时使用集合中第一个字段。
+                        if (!string.IsNullOrEmpty(field.ParameterName))
+                            fieldByParameterName.TryAdd(field.ParameterName, field);
+                    }
+                    var roleIds = dev_Account?.RoleMap
+                        .Select(role => role.RoleID)
+                        .ToHashSet(StringComparer.Ordinal);
 
-                    DataTable dataTable = SqlHelper.ExecuteDataTable(@"
-                    SELECT *
-FROM APS_MaterialReportDetail
-where ProducedDate>=CAST(GETDATE() AS DATE)
-                    
-                ");
-                    if (string.IsNullOrEmpty(dsData.Tables[0].DefaultView.Sort))
+               
+                        if (string.IsNullOrEmpty(dsData.Tables[0].DefaultView.Sort))
                     {
                         foreach (DataRow dataRow in dsData.Tables[0].Rows)
                         {
                             dataRow["dicID"] = dicID;
                             dataRow["update"] = tableUpdate;
                             // dataRow["isChecked"] = true;
-                            if (dicID == 6705 && Request.UserAgent != null && Request.UserAgent.IndexOf("Android") > -1)
-                            {//APP的待报，如果不是当前人没有报过，可以报，把数量强制修改
-                                DataRow[] dataRows = dataTable.Select("CreatedBy='" + dev_Account.Account + "'  AND MaterialID=" + dataRow["MaterialID"] + " AND Remark2='" + dataRow["MaterialName"] + "'");
-                                if (dataRows.Length == 0)
-                                {
-                                    dataRow["ProducedQty"] = DBNull.Value;
-                                }
-                               
-                            }
+                       
                             Dictionary<string, object> keyValuePairs1 = new Dictionary<string, object>();
                             foreach (DataColumn dataColumn in dsData.Tables[0].Columns)
                             {
-                                var n = mSSQLCore.Dev_DictionaryFields.Where(m => m.ParameterName == dataColumn.ColumnName).FirstOrDefault();
+                                fieldByParameterName.TryGetValue(dataColumn.ColumnName, out var n);
                                 if (n == null)
                                 {
                                     keyValuePairs1.Add(dataColumn.ColumnName, dataRow[dataColumn.ColumnName]);
@@ -6980,7 +6831,7 @@ where ProducedDate>=CAST(GETDATE() AS DATE)
                                 {
                                     if (!string.IsNullOrEmpty(n.ValidType))
                                     {//有权限判断
-                                        if (dev_Account != null && dev_Account.RoleMap.Where(m => m.RoleID == n.ValidType).Count() == 0)
+                                        if (dev_Account != null && (roleIds == null || !roleIds.Contains(n.ValidType)))
                                         {
                                             if(dsData.Tables[0].Columns.Contains("CreatedBy") && dev_Account.Account == dataRow["CreatedBy"].ToString())
                                             {
@@ -7033,9 +6884,9 @@ where ProducedDate>=CAST(GETDATE() AS DATE)
                                             }
                                             else if ( n.DataType.ToLower() == "decimal")
                                             {
-                                                if (dataRow[dataColumn.ColumnName].ToString() != "")
+                                                if (!dataRow.IsNull(dataColumn))
                                                 {
-                                                    keyValuePairs1.Add(dataColumn.ColumnName, decimal.Parse(string.Format("{0:0.##########}", dataRow[dataColumn.ColumnName])));
+                                                    keyValuePairs1.Add(dataColumn.ColumnName, dataRow[dataColumn.ColumnName]);
 
                                                 }
                                                 else
@@ -7060,77 +6911,14 @@ where ProducedDate>=CAST(GETDATE() AS DATE)
                     {
                         foreach (DataRow dataRow in dsData.Tables[0].DefaultView.ToTable().Rows)
                         {
-                            // dataRow["isChecked"] = true;
-                            if (dicID == 6705 && Request.UserAgent != null && Request.UserAgent.IndexOf("Android") > -1)
-                            {//APP的待报，如果不是当前人没有报过，可以报，把数量强制修改
-                                DataRow[] dataRows = dataTable.Select("CreatedBy='" + dev_Account.Account + "'  AND MaterialID=" + dataRow["MaterialID"] + " AND Remark2='" + dataRow["MaterialName"] + "'");
-                                if (dataRows.Length == 0)
-                                {
-                                    dataRow["ProducedQty"] = DBNull.Value;
-                                }
-
-                            }
+                       
                             Dictionary<string, object> keyValuePairs1 = new Dictionary<string, object>();
                             foreach (DataColumn dataColumn in dsData.Tables[0].Columns)
                             {
-                                var n = mSSQLCore.Dev_DictionaryFields.Where(m => m.ParameterName == dataColumn.ColumnName).FirstOrDefault();
+                                fieldByParameterName.TryGetValue(dataColumn.ColumnName, out var n);
 
 
-                                //*************20240111屏蔽
-                                //if (n != null && !string.IsNullOrEmpty(n.ValidType))
-                                //{//有权限判断
-                                //    if (dev_Account.RoleMap.Where(m => m.RoleID == n.ValidType) == null)
-                                //    {
-                                //        keyValuePairs1.Add(dataColumn.ColumnName, "***");
-                                //    }
-                                //    else
-                                //    {
-                                //        keyValuePairs1.Add(dataColumn.ColumnName, dataRow[dataColumn.ColumnName]);
-                                //    }
-
-                                //}
-                                //else
-                                //{
-                                //    var n2 = mSSQLCore.Dev_DictionaryFields.Where(m => m.Formatter != "" && m.Formatter != null && m.ParameterName == dataColumn.ColumnName).FirstOrDefault();
-                                //    if (n2 != null)
-                                //    {
-                                //        try
-                                //        {
-                                //            keyValuePairs1.Add(dataColumn.ColumnName, string.Format(n2.Formatter, dataRow[dataColumn.ColumnName]));
-
-                                //        }
-                                //        catch (Exception ex)
-                                //        {
-                                //            keyValuePairs1.Add(dataColumn.ColumnName, dataRow[dataColumn.ColumnName]);
-                                //        }
-                                //    }
-                                //    else
-                                //    {
-                                //        if (n != null && n.DataType.ToLower() == "datetime" || n != null && n.DataType.ToLower() == "date")
-                                //        {
-                                //            DateTime dateTime = DateTime.Now.Date;
-                                //            DateTime.TryParse(dataRow[dataColumn.ColumnName].ToString(), out dateTime);
-                                //            if (dateTime.Hour == 0 && dateTime.Minute == 0 && dateTime.Second == 0)
-                                //            {
-                                //                keyValuePairs1.Add(dataColumn.ColumnName, string.Format("{0:yyyy-MM-dd}", dataRow[dataColumn.ColumnName]));
-                                //            }
-                                //            else
-                                //            {
-                                //                keyValuePairs1.Add(dataColumn.ColumnName, string.Format("{0:yyyy-MM-dd HH:mm:ss}", dataRow[dataColumn.ColumnName]));
-
-
-                                //            }
-                                //        }
-                                //        else if (n != null && n.DataType.ToLower() == "decimal")
-                                //        {
-                                //            keyValuePairs1.Add(dataColumn.ColumnName, string.Format("{0:0.##########}", dataRow[dataColumn.ColumnName]));
-                                //        }
-                                //        else
-                                //        {
-                                //            keyValuePairs1.Add(dataColumn.ColumnName, dataRow[dataColumn.ColumnName]);
-                                //        }
-                                //    }
-                                //}
+                         
                                 
             
                                     if (n == null)
@@ -7141,7 +6929,7 @@ where ProducedDate>=CAST(GETDATE() AS DATE)
                                     {
                                         if (!string.IsNullOrEmpty(n.ValidType))
                                         {//有权限判断
-                                            if (dev_Account != null && dev_Account.RoleMap.Where(m => m.RoleID == n.ValidType).Count() == 0)
+                                            if (dev_Account != null && (roleIds == null || !roleIds.Contains(n.ValidType)))
                                             {
                                                 keyValuePairs1.Add(dataColumn.ColumnName, "***");
                                             }
@@ -7186,9 +6974,9 @@ where ProducedDate>=CAST(GETDATE() AS DATE)
                                                 }
                                                 else if (n.DataType.ToLower() == "decimal")
                                                 {
-                                                    if (dataRow[dataColumn.ColumnName].ToString() != "")
+                                                    if (!dataRow.IsNull(dataColumn))
                                                     {
-                                                        keyValuePairs1.Add(dataColumn.ColumnName, decimal.Parse(string.Format("{0:0.##########}", dataRow[dataColumn.ColumnName])));
+                                                        keyValuePairs1.Add(dataColumn.ColumnName,dataRow[dataColumn.ColumnName]);
 
                                                     }
                                                     else
@@ -7613,62 +7401,7 @@ where ProducedDate>=CAST(GETDATE() AS DATE)
             return preWorkShopID;
         }
 
-        private static void GetSum(Dictionary<string, List<decimal>> dicSum, DataRow dataRow3)
-        {
-            string SaleTo = dataRow3["SaleTo"].ToString();
-            if (dicSum.ContainsKey(dataRow3["SaleTo"].ToString()) == false)
-            {
-                dicSum.Add(SaleTo, new List<decimal>() { 0, 0, 0, 0, 0 });
-            }
-            decimal tmp1 = 0;
-            decimal.TryParse(dataRow3["OweStockOutQty"].ToString(), out tmp1);
-            dicSum[SaleTo][0] += tmp1;
-
-            decimal tmp2 = 0;
-            decimal.TryParse(dataRow3["Extend1"].ToString(), out tmp2);
-            dicSum[SaleTo][1] += tmp2;
-
-            decimal tmp3 = 0;
-            decimal.TryParse(dataRow3["Extend2"].ToString(), out tmp3);
-            dicSum[SaleTo][2] += tmp3;
-
-
-            decimal tmp4 = 0;
-            decimal.TryParse(dataRow3["Extend3"].ToString(), out tmp4);
-            dicSum[SaleTo][3] += tmp4;
-
-            decimal tmp5 = 0;
-            decimal.TryParse(dataRow3["Extend4"].ToString(), out tmp5);
-            dicSum[SaleTo][4] += tmp5;
-            if (dataRow3["FreightType"].ToString() != "")
-            {
-                string FreightType = dataRow3["FreightType"].ToString();
-                if (dicSum.ContainsKey(FreightType) == false)
-                {
-                    dicSum.Add(FreightType, new List<decimal>() { 0, 0, 0, 0, 0 });
-                }
-                tmp1 = 0;
-                decimal.TryParse(dataRow3["OweStockOutQty"].ToString(), out tmp1);
-                dicSum[FreightType][0] += tmp1;
-
-                tmp2 = 0;
-                decimal.TryParse(dataRow3["Extend1"].ToString(), out tmp2);
-                dicSum[FreightType][1] += tmp2;
-
-                tmp3 = 0;
-                decimal.TryParse(dataRow3["Extend2"].ToString(), out tmp3);
-                dicSum[FreightType][2] += tmp3;
-
-
-                tmp4 = 0;
-                decimal.TryParse(dataRow3["Extend3"].ToString(), out tmp4);
-                dicSum[FreightType][3] += tmp4;
-
-                tmp5 = 0;
-                decimal.TryParse(dataRow3["Extend4"].ToString(), out tmp5);
-                dicSum[FreightType][4] += tmp5;
-            }
-        }
+    
        static Dictionary<string, DataTable>    lstDataSource = new Dictionary<string, DataTable>();
           Dictionary<string, DataTable> lstDataSourceData = new Dictionary<string, DataTable>();
         /// <summary>
