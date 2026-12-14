@@ -47,3 +47,8 @@ appsettings.json 编辑说明（JSON 格式）
    启用后：账号页 SaveData（字典 ID=3007 / Dev_Account）保存时也会把明文 Pwd 写成密文。
    未配置或 Enabled=false：登录/改密/SaveData 保持原明文逻辑，不做任何加密。
    多台 APS 连同一库时密钥必须一致。
+
+10. 上传文件大小上限（可选，默认 500MB）
+   单次请求 / 上传文件超过上限会被拒绝（HTTP 413）。需要调整时在 App 节点加：
+   "App": { "MaxUploadMB": 1024 }
+   改完需重启 APS。

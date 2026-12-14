@@ -3920,45 +3920,19 @@ AND WorkingDate>='{0}' AND WorkingDate<='{1}'   AND TotalHours>0
                                 ", dtStart, dateTime2));
                                 DataTable dtjiandaoyun = null;
 
-                                if (AppInfo.PushType == "YRF")
+                                try
                                 {//简道云工装如果含2+则显示颜色
                                     dtjiandaoyun = SqlHelper.ExecuteDataTable(@" 
 
 
 
 
-           SELECT a.Code,
-       a.ToolingCode,
-       a.ToolingName,
-       c.PlanDay,
-       c.ProcessPlanID,
-       -- 同一天内，不同 ToolingCode 的序号（同工装多行序号相同）
-        DENSE_RANK() OVER (
-           PARTITION BY c.PlanDay
-           ORDER BY a.ToolingCode
-       ) AS ToolingSeq_OnDay,
-       -- 同一天 + 同一 ToolingCode 内，每条明细的序号（不去重）
-  
-       -- 同一天 + 同一 ToolingCode 内，共有几条（含重复关联行）
-       COUNT(*) OVER (
-           PARTITION BY c.PlanDay, a.ToolingCode
-       ) AS Cnt_InToolingDay
-FROM   dbo.APS_ToolingRegister_JDY a WITH (NOLOCK)
-       INNER JOIN dbo.APS_Material b WITH (NOLOCK)
-               ON a.Code = b.Code
-       INNER JOIN dbo.APS_DayPlan c WITH (NOLOCK)
-               ON b.MaterialID = c.MaterialID
-WHERE  a.Status = 1
-       AND c.PlanDay >= CAST(GETDATE() AS DATE)
-       AND c.ProcessPlanID IN (
-               SELECT ProcessPlanID
-               FROM   dbo.V_APS_MOPlanStep4 WITH (NOLOCK)
-           );
+   SELECT * FROM V_APS_设备产品排产情况
 
  ");
 
                                 }
-
+                                catch(Exception ex) { }
 
                                   /// <summary>
                                   /// 30种柔和背景色（Hex），适合黑字显示
@@ -14140,7 +14114,6 @@ WHERE YearMonth=FORMAT(GETDATE(),'yyyyMM') and  ProcessID='P202106171344021'
         {
             try
             {
-                ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
                 using var package = new ExcelPackage();
                 var ws = package.Workbook.Worksheets.Add("导出错误");
                 ws.Cells[1, 1].Value = "导出失败";
@@ -14339,7 +14312,6 @@ WHERE YearMonth=FORMAT(GETDATE(),'yyyyMM') and  ProcessID='P202106171344021'
 
         private byte[] BuildExportExcelBytes(DataTable dt)
         {
-            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
             //新建一个 Excel 工作簿
             ExcelPackage package = new ExcelPackage();
 

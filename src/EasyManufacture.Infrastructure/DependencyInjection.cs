@@ -32,7 +32,7 @@ public static class DependencyInjection
             configuration.GetSection(AccountSecurityOptions.SectionName).Get<AccountSecurityOptions>()
             ?? new AccountSecurityOptions());
 
-        ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
+        ExcelPackage.License.SetNonCommercialOrganization("EasyManufacture");
 
         // --- 旧站 HTTP 转发（LegacyWeb:ForwardApsData / ForwardAllApsApi）---
         services.AddHttpClient(nameof(WeChatWebhookPushJob));

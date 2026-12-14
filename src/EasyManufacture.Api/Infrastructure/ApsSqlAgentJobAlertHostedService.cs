@@ -91,24 +91,35 @@ internal sealed class ApsSqlAgentJobAlertHostedService : BackgroundService
         var http = _httpClientFactory.CreateClient("WeComWebhook");
         http.Timeout = TimeSpan.FromSeconds(15);
 
-        if (cfg.LastInstanceId <= 0)
+        // 即时告警任一步失败都不能挡住 11/16 点日报
+        try
         {
-            var maxId = await ReadMaxInstanceIdAsync(conn, stoppingToken).ConfigureAwait(false);
-            ApsSqlAgentJobAlertStore.UpdateLastInstanceId(maxId);
-            cfg.LastInstanceId = maxId;
-            _logger.LogInformation("作业告警已启用，从当前历史 instance_id={Id} 之后开始检测失败作业", maxId);
-        }
-        else
-        {
-            await PushJobFailuresAsync(cfg, conn, http, project, server, database, stoppingToken)
+            if (cfg.LastInstanceId <= 0)
+            {
+                var maxId = await ReadMaxInstanceIdAsync(conn, stoppingToken).ConfigureAwait(false);
+                ApsSqlAgentJobAlertStore.UpdateLastInstanceId(maxId);
+                cfg.LastInstanceId = maxId;
+                _logger.LogInformation("作业告警已启用，从当前历史 instance_id={Id} 之后开始检测失败作业", maxId);
+            }
+            else
+            {
+                await PushJobFailuresAsync(cfg, conn, http, project, server, database, stoppingToken)
+                    .ConfigureAwait(false);
+            }
+
+            await PushSapInterfaceFailureAsync(cfg, conn, http, project, server, database, stoppingToken)
+                .ConfigureAwait(false);
+
+            await PushLongRunningAsync(cfg, conn, http, project, server, database, stoppingToken)
+                .ConfigureAwait(false);
+
+            await PushLongRunningSqlAgentJobsAsync(cfg, conn, http, project, server, database, stoppingToken)
                 .ConfigureAwait(false);
         }
-
-        await PushLongRunningAsync(cfg, conn, http, project, server, database, stoppingToken)
-            .ConfigureAwait(false);
-
-        await PushLongRunningSqlAgentJobsAsync(cfg, conn, http, project, server, database, stoppingToken)
-            .ConfigureAwait(false);
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "作业告警即时检测失败，仍尝试日报");
+        }
 
         await PushDailyReportAsync(cfg, conn, http, project, server, database, stoppingToken)
             .ConfigureAwait(false);
@@ -146,8 +157,7 @@ internal sealed class ApsSqlAgentJobAlertHostedService : BackgroundService
                 ApsSqlAgentJobAlertStore.UpdateLastMorningReportDate(today);
                 cfg.LastMorningReportDate = today;
             }
-            else
-                return;
+            // 上午失败不 return：16 点后仍应尝试下午汇报
         }
 
         if (needAfternoon)
@@ -176,8 +186,28 @@ internal sealed class ApsSqlAgentJobAlertHostedService : BackgroundService
         string periodLabel,
         CancellationToken stoppingToken)
     {
-        var failCountToday = await ReadFailCountTodayAsync(conn, now, stoppingToken).ConfigureAwait(false);
-        var pendingJobs = await ReadPendingFailedJobsAsync(conn, stoppingToken).ConfigureAwait(false);
+        int failCountToday;
+        try
+        {
+            failCountToday = await ReadFailCountTodayAsync(conn, now, stoppingToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "日报读取今日作业失败次数失败");
+            failCountToday = -1;
+        }
+
+        List<string> pendingJobs;
+        try
+        {
+            pendingJobs = await ReadPendingFailedJobsAsync(conn, stoppingToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "日报读取待处理失败作业失败");
+            pendingJobs = [];
+        }
+
         var longRunMinutes = cfg.LongRunMinutes < 1 ? 10 : cfg.LongRunMinutes;
         List<string> pendingTimeouts = [];
         try
@@ -235,15 +265,15 @@ internal sealed class ApsSqlAgentJobAlertHostedService : BackgroundService
             slowPagesText = "无";
         }
 
-        int visitUsersToday;
+        List<string> visitUserNames;
         try
         {
-            visitUsersToday = await ReadVisitUserCountTodayAsync(conn, now, stoppingToken).ConfigureAwait(false);
+            visitUserNames = await ReadVisitUserNamesTodayAsync(conn, now, stoppingToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "日报读取今日访问人数失败");
-            visitUsersToday = 0;
+            _logger.LogWarning(ex, "日报读取今日访问人员失败");
+            visitUserNames = new List<string>();
         }
 
         var appDisk = ReadAppServerDiskSummary();
@@ -258,9 +288,10 @@ internal sealed class ApsSqlAgentJobAlertHostedService : BackgroundService
             dbDisk = "无法获取";
         }
 
+        var failCountLabel = failCountToday < 0 ? "无法获取" : failCountToday.ToString();
         var failCountShow = failCountToday > 0
-            ? ApsWeComRobot.Warning("【" + failCountToday + "】")
-            : "【0】";
+            ? ApsWeComRobot.Warning("【" + failCountLabel + "】")
+            : "【" + failCountLabel + "】";
         var pendingShow = pendingText != "无"
             ? ApsWeComRobot.Warning("【" + pendingText + "】")
             : "【无】";
@@ -279,18 +310,19 @@ internal sealed class ApsSqlAgentJobAlertHostedService : BackgroundService
             topTablesBlock = "容量最大前5表：无法获取";
         }
 
-        var visitShow = "【" + visitUsersToday + "】";
+        var visitCountShow = "【" + visitUserNames.Count + "】";
+        var visitNamesShow = "【" + (visitUserNames.Count == 0 ? "无" : string.Join("、", visitUserNames)) + "】";
         var appDiskShow = FormatDiskLineForMarkdown(appDisk);
         var dbDiskShow = FormatDiskLineForMarkdown(dbDisk);
 
-        // 与业务消息推送一致：markdown_v2 才能渲染真表格
+        // 与业务消息推送一致：优先 markdown_v2 渲染真表格；失败再回退普通 markdown（与「发送测试」同通道）
         var content =
             "# APS项目今日汇报-" + periodLabel + "\n\n"
             + "项目：" + project + "\n\n"
             + "应用服务器：" + Environment.MachineName + "；磁盘：" + StripMarkdownFont(appDiskShow) + "\n\n"
             + "数据库服务器：" + server + "；数据库：" + database + "；磁盘：" + StripMarkdownFont(dbDiskShow) + "\n\n"
             + "时间：" + now.ToString("yyyy-MM-dd HH:mm:ss") + "\n\n"
-            + "今天系统访问人数：" + visitShow + "\n\n"
+            + "今天系统访问人数：" + visitCountShow + "；访问人员：" + visitNamesShow + "\n\n"
             + "今日错误发生次数:" + StripMarkdownFont(failCountShow)
             + "，目前待处理的问题：" + StripMarkdownFont(pendingShow) + "\n\n"
             + "页面查询超过5秒的表/视图：" + StripMarkdownFont(slowShow) + "\n\n"
@@ -300,11 +332,18 @@ internal sealed class ApsSqlAgentJobAlertHostedService : BackgroundService
             .ConfigureAwait(false);
         if (!ok)
         {
+            _logger.LogWarning("{Period}汇报 markdown_v2 失败，改用 markdown：{Msg}", periodLabel, message);
+            (ok, message) = await ApsWeComRobot.SendMarkdownAsync(http, cfg.WebhookUrl, content, stoppingToken)
+                .ConfigureAwait(false);
+        }
+
+        if (!ok)
+        {
             _logger.LogWarning("{Period}汇报推送企业微信失败：{Msg}", periodLabel, message);
             return false;
         }
 
-        _logger.LogInformation("已推送{Period}汇报：项目={Project} 失败次数={Count}", periodLabel, project, failCountToday);
+        _logger.LogInformation("已推送{Period}汇报：项目={Project} 失败次数={Count}", periodLabel, project, failCountLabel);
         return true;
     }
 
@@ -517,9 +556,9 @@ internal sealed class ApsSqlAgentJobAlertHostedService : BackgroundService
     }
 
     /// <summary>
-    /// 今日系统访问人数：Dev_SysLog 中登录成功/接口访问/页面被访问的去重账号（NOLOCK）。
+    /// 今日系统访问人员：Dev_SysLog 中登录成功/接口访问/页面被访问的去重账号，优先显示姓名（NOLOCK）。
     /// </summary>
-    private static async Task<int> ReadVisitUserCountTodayAsync(
+    private static async Task<List<string>> ReadVisitUserNamesTodayAsync(
         SqlConnection conn,
         DateTime now,
         CancellationToken cancellationToken)
@@ -527,18 +566,29 @@ internal sealed class ApsSqlAgentJobAlertHostedService : BackgroundService
         await using var cmd = conn.CreateCommand();
         cmd.CommandTimeout = 30;
         cmd.CommandText = """
-            SELECT COUNT(DISTINCT CreatedBy)
+            SELECT CreatedBy, MAX(NULLIF(LTRIM(RTRIM(CreatedByName)), '')) AS CreatedByName
             FROM dbo.Dev_SysLog WITH (NOLOCK)
             WHERE CreatedOn >= @dayStart
               AND CreatedOn < @dayEnd
               AND CreatedBy <> ''
               AND Title IN (N'登录成功', N'接口访问', N'页面被访问')
+            GROUP BY CreatedBy
+            ORDER BY CreatedBy
             """;
         var dayStart = now.Date;
         cmd.Parameters.Add(new SqlParameter("@dayStart", dayStart));
         cmd.Parameters.Add(new SqlParameter("@dayEnd", dayStart.AddDays(1)));
-        var result = await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
-        return result == null || result is DBNull ? 0 : Convert.ToInt32(result);
+        var names = new List<string>();
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var account = reader.IsDBNull(0) ? "" : reader.GetString(0).Trim();
+            var name = reader.IsDBNull(1) ? "" : reader.GetString(1).Trim();
+            var displayName = string.IsNullOrWhiteSpace(name) ? account : name;
+            if (!string.IsNullOrWhiteSpace(displayName))
+                names.Add(displayName);
+        }
+        return names;
     }
 
     /// <summary>
@@ -709,6 +759,80 @@ internal sealed class ApsSqlAgentJobAlertHostedService : BackgroundService
         if (pushedUpTo > cfg.LastInstanceId)
             ApsSqlAgentJobAlertStore.UpdateLastInstanceId(pushedUpTo);
     }
+
+    private async Task PushSapInterfaceFailureAsync(
+        ApsSqlAgentJobAlertConfig cfg,
+        SqlConnection conn,
+        HttpClient http,
+        string project,
+        string server,
+        string database,
+        CancellationToken stoppingToken)
+    {
+        try
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandTimeout = 30;
+            cmd.CommandText = """
+                SELECT FID, CONVERT(nvarchar(500), InterfaceName), CONVERT(nvarchar(max), ErrorMsg)
+                FROM dbo.APS_InterfaceSAP WITH (NOLOCK)
+                WHERE Status = 1
+                  AND ISNULL(SyncResult, N'') <> N'成功';
+                """;
+
+            var rows = new List<(long Fid, string InterfaceName, string Error)>();
+            await using (var reader = await cmd.ExecuteReaderAsync(stoppingToken).ConfigureAwait(false))
+            {
+                while (await reader.ReadAsync(stoppingToken).ConfigureAwait(false))
+                {
+                    var fid = reader.GetInt64(0);
+                    var interfaceName = reader.IsDBNull(1) ? "" : reader.GetString(1);
+                    var error = reader.IsDBNull(2) ? "" : reader.GetString(2);
+                    rows.Add((fid, string.IsNullOrWhiteSpace(interfaceName) ? "未填写" : ClipText(interfaceName, 200),
+                        string.IsNullOrWhiteSpace(error) ? "ErrorMsg 为空" : ClipText(error, 1500)));
+                }
+            }
+
+            foreach (var row in rows)
+            {
+                stoppingToken.ThrowIfCancellationRequested();
+                var alertKey = "sap-interface:" + row.Fid;
+                var nowUtc = DateTime.UtcNow;
+                if (IsWithinRedupeWindow(alertKey, nowUtc))
+                    continue;
+
+                var content =
+                    ApsWeComRobot.Warning("【APS SAP接口同步异常】") + "\n"
+                    + "项目：" + project + "\n"
+                    + "服务器：" + server + "\n"
+                    + "数据库：" + database + "\n"
+                    + "对象：APS_InterfaceSAP（字典ID=9030）\n"
+                    + "接口名称：" + ApsWeComRobot.Warning(row.InterfaceName) + "\n"
+                    + "接口FID：" + row.Fid + "\n"
+                    + "错误信息：" + ApsWeComRobot.Warning(row.Error);
+
+                var (ok, message) = await ApsWeComRobot.SendMarkdownAsync(http, cfg.WebhookUrl, content, stoppingToken)
+                    .ConfigureAwait(false);
+                if (!ok)
+                {
+                    _logger.LogWarning("SAP 接口 FID={Fid} 错误推送失败：{Msg}", row.Fid, message);
+                    break;
+                }
+
+                MarkPushed(alertKey, nowUtc);
+                _logger.LogInformation("已推送 SAP 接口错误：FID={Fid}", row.Fid);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "查询或推送 APS_InterfaceSAP 同步错误时失败");
+        }
+    }
+
 
     private async Task PushLongRunningAsync(
         ApsSqlAgentJobAlertConfig cfg,

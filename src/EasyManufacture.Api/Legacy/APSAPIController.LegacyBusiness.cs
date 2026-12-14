@@ -18594,15 +18594,27 @@ where A.FID={2}
                 startDate = startDate.AddDays(1);
             }
 
+            try
+            {
 
-
-            DtDetail = SqlHelper.ExecuteDataTable(string.Format(@"
+                DtDetail = SqlHelper.ExecuteDataTable(string.Format(@"
                SELECT SUM(WorkHour) AS WorkHour
    ,MAX(Peoples) as Peoples,SUM(TotalHours) AS TotalHours
    ,SUM(RemainingHours) AS RemainingHours
    ,STRING_AGG(WorkingTimesName,',') AS WorkingTimesName,WorkingDate,OrganizeID
             FROM   V_APS_OrganizeWorkingTimesDetail 
             WHERE WorkingDate>='{0}' and WorkingDate<='{1}'   GROUP BY WorkingDate,OrganizeID", d1, endDate));
+            }
+            catch
+            {
+                DtDetail = SqlHelper.ExecuteDataTable(string.Format(@"
+                           SELECT SUM(WorkHour) AS WorkHour
+,MAX(Peoples) as Peoples,SUM(TotalHours) AS TotalHours
+,SUM(RemainingHours) AS RemainingHours
+,min(WorkingTimesName) AS WorkingTimesName,WorkingDate,OrganizeID
+         FROM   V_APS_OrganizeWorkingTimesDetail 
+      GROUP BY WorkingDate,OrganizeID ", d1, endDate));
+            }
 
 
         }
@@ -30252,10 +30264,10 @@ WHERE  a.Status = 1
         //}
 
         /// <summary>
-        /// APS 推送交货计划到 SRM（参考 ES01：OAuth client_credentials + header/body 信封）
-        /// 数据来源：V_APS_DeliveryDataHistory（不调用 P_APS_DeliveryDataHistory）
+        /// APS 推送交货计划到 SRM（OAuth + header/body；要货计划主从 lines，对齐 SLOD_PLAN_IMP）
+        /// 数据来源：V_APS_DeliveryDataSnap（不封存；SaveDate 无效，不按日期筛）
         /// BodyJson 可选：
-        ///   saveDate(yyyy-MM-dd，默认今天)、dryRun(true 只组报文不推)、
+        ///   dryRun(true 只组报文不推)、
         ///   clientId/clientSecret/baseUrl/interfaceCode/apiPath/applicationCode/externalSystemCode 覆盖配置
         /// </summary>
         public string PushDeliveryPlanToSRM()
@@ -30276,12 +30288,8 @@ WHERE  a.Status = 1
                     : (JsonConvert.DeserializeObject(BodyJson) as JObject) ?? new JObject();
 
                 bool dryRun = jObject.Value<bool?>("dryRun") ?? false;
-                string saveDateText = jObject["saveDate"]?.ToString()?.Trim();
-                DateTime saveDate;
-                if (string.IsNullOrWhiteSpace(saveDateText) || !DateTime.TryParse(saveDateText, out saveDate))
-                    saveDate = DateTime.Now.Date;
 
-                // 配置：Body 可覆盖 appsettings App:*（与 ES01 Apifox 一致，可指向 SIT）
+                // 配置：Body 可覆盖 appsettings App:*（Token 与 ES01 下达采购订单相同）
                 string baseUrl = FirstNonEmpty(
                     jObject["baseUrl"]?.ToString(),
                     TryAppInfo("SRMUrl"),
@@ -30306,62 +30314,109 @@ WHERE  a.Status = 1
                     jObject["externalSystemCode"]?.ToString(),
                     TryAppInfo("SRMExternalSystemCode"),
                     "DYYL_D4JF9CNQ2P");
-                // 交货计划接口码/路径需 SRM 确认；默认按 ES01 同风格占位
                 string interfaceCode = FirstNonEmpty(
                     jObject["interfaceCode"]?.ToString(),
                     TryAppInfo("SRMDeliveryInterfaceCode"),
-                    "SODR_DP_IMP");
+                    "SLOD_PLAN_IMP");
                 string apiPath = FirstNonEmpty(
                     jObject["apiPath"]?.ToString(),
                     TryAppInfo("SRMDeliveryApiPath"),
-                    "/sitf/v1/rest/new-delivery-plans/receiver-data");
+                    "/sitf/v1/plan/rest/receiver-data");
                 if (!apiPath.StartsWith("/"))
                     apiPath = "/" + apiPath;
 
-                // 读视图：SELECT *；推 SRM 的 body 字段以视图列为准（改视图即可改推送字段）
-                // SaveDate / Status 仅筛选，组 body 时排除
-                string sql = string.Format(@"
+                // 读快照视图：按 esPlanNum 聚合成 body[].lines（字段对齐 SRM 要货计划样例）
+                string sql = @"
 SELECT  *
-FROM    dbo.V_APS_DeliveryDataHistory WITH (NOLOCK)
-WHERE   CAST(SaveDate AS DATE) = '{0}'
-        AND ISNULL(Status, 1) = 1
-ORDER BY esItemCode, needByDate",
-                    saveDate.ToString("yyyy-MM-dd"));
+FROM    dbo.V_APS_DeliveryDataSnap WITH (NOLOCK)
+WHERE   Status = 1
+ORDER BY supplier_code, esPoNum, planDate, esPlanNum";
 
                 DataTable dt = SqlHelper.ExecuteDataTable(sql);
 
                 if (dt.Rows.Count == 0)
                 {
                     result = false;
-                    msg = $"未找到交货计划数据：SaveDate={saveDate:yyyy-MM-dd}（请先有 V_APS_DeliveryDataHistory 数据，本次不调存储过程）";
-                    return JsonConvert.SerializeObject(new { result, msg, saveDate = saveDate.ToString("yyyy-MM-dd"), count = 0 });
+                    msg = "未找到交货计划数据（V_APS_DeliveryDataSnap，Status=1）";
+                    systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败,
+                        "PushDeliveryPlanToSRM 失败：" + msg + "，dryRun=" + dryRun,
+                        null, null);
+                    return JsonConvert.SerializeObject(new { result, msg, dryRun, count = 0 });
                 }
+
+                systemLog.SaveLog(SystemLog.SystemLogType.接口推送,
+                    "PushDeliveryPlanToSRM 步骤：读取交货计划成功，detail=" + dt.Rows.Count + "，dryRun=" + dryRun,
+                    null, null);
 
                 batchNum = "S" + DateTime.Now.ToString("yyyyMMddHHmmss") + new Random().Next(0, 10000).ToString("D4");
 
-                var bodyExcludeCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "SaveDate", "Status" };
-                var bodyArr = new JArray();
+                string Cell(DataRow row, string col)
+                {
+                    if (!row.Table.Columns.Contains(col) || row[col] == null || row[col] == DBNull.Value)
+                        return "";
+                    if (row[col] is DateTime d)
+                        return d.ToString("yyyy-MM-dd");
+                    return Convert.ToString(row[col]) ?? "";
+                }
+
+                decimal CellDec(DataRow row, string col)
+                {
+                    if (!row.Table.Columns.Contains(col) || row[col] == null || row[col] == DBNull.Value)
+                        return 0m;
+                    return Convert.ToDecimal(row[col]);
+                }
+
+                var planRows = new Dictionary<string, List<DataRow>>(StringComparer.OrdinalIgnoreCase);
                 foreach (DataRow row in dt.Rows)
                 {
-                    var item = new JObject();
-                    foreach (DataColumn col in dt.Columns)
+                    string planKey = Cell(row, "esPlanNum");
+                    if (string.IsNullOrWhiteSpace(planKey))
+                        planKey = "APS" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                    if (!planRows.TryGetValue(planKey, out var list))
                     {
-                        if (bodyExcludeCols.Contains(col.ColumnName))
-                            continue;
-                        object raw = row[col];
-                        if (raw == null || raw == DBNull.Value)
-                        {
-                            item[col.ColumnName] = null;
-                            continue;
-                        }
-                        if (raw is DateTime dtVal)
-                            item[col.ColumnName] = dtVal.ToString("yyyy-MM-dd");
-                        else if (raw is decimal || raw is double || raw is float || raw is int || raw is long || raw is short || raw is byte)
-                            item[col.ColumnName] = JToken.FromObject(raw);
-                        else
-                            item[col.ColumnName] = Convert.ToString(raw) ?? "";
+                        list = new List<DataRow>();
+                        planRows[planKey] = list;
                     }
-                    bodyArr.Add(item);
+                    list.Add(row);
+                }
+
+                var bodyArr = new JArray();
+                foreach (var kv in planRows)
+                {
+                    var first = kv.Value[0];
+                    var lines = new JArray();
+                    int lineNo = 1;
+                    foreach (var row in kv.Value)
+                    {
+                        lines.Add(new JObject
+                        {
+                            ["esPlanLineNum"] = string.IsNullOrWhiteSpace(Cell(row, "esPlanLineNum")) ? lineNo.ToString() : Cell(row, "esPlanLineNum"),
+                            ["esPoNum"] = Cell(row, "esPoNum"),
+                            ["esPoLineNum"] = Cell(row, "esPoLineNum"),
+                            ["esPoLineLocationNum"] = Cell(row, "esPoLineLocationNum"),
+                            ["planDate"] = Cell(row, "planDate"),
+                            ["attributeVarchar11"] = Cell(row, "attributeVarchar11"),
+                            ["attributeVarchar12"] = Cell(row, "attributeVarchar12"),
+                            ["attributeVarchar13"] = Cell(row, "attributeVarchar13"),
+                            ["planQuantity"] = CellDec(row, "planQuantity"),
+                            ["esSecondaryUomCode"] = string.IsNullOrWhiteSpace(Cell(row, "esSecondaryUomCode")) ? "件" : Cell(row, "esSecondaryUomCode"),
+                            ["secondaryQuantity"] = CellDec(row, "secondaryQuantity")
+                        });
+                        lineNo++;
+                    }
+
+                    bodyArr.Add(new JObject
+                    {
+                        ["nodeConfigCode"] = string.IsNullOrWhiteSpace(Cell(first, "nodeConfigCode")) ? "003" : Cell(first, "nodeConfigCode"),
+                        ["sourceNodeConfigCode"] = string.IsNullOrWhiteSpace(Cell(first, "sourceNodeConfigCode")) ? "ORDER" : Cell(first, "sourceNodeConfigCode"),
+                        ["esPlanNum"] = kv.Key,
+                        ["closeFlag"] = string.IsNullOrWhiteSpace(Cell(first, "closeFlag")) ? "0" : Cell(first, "closeFlag"),
+                        ["autoPublishFlag"] = string.IsNullOrWhiteSpace(Cell(first, "autoPublishFlag")) ? "1" : Cell(first, "autoPublishFlag"),
+                        ["supplier_code"] = Cell(first, "supplier_code"),
+                        ["attributeVarchar10"] = string.IsNullOrWhiteSpace(Cell(first, "attributeVarchar10")) ? "30" : Cell(first, "attributeVarchar10"),
+                        ["attributeVarchar9"] = Cell(first, "attributeVarchar9"),
+                        ["lines"] = lines
+                    });
                 }
 
                 var payload = new JObject
@@ -30371,25 +30426,33 @@ ORDER BY esItemCode, needByDate",
                         ["applicationCode"] = applicationCode,
                         ["applicationGroupCode"] = applicationGroupCode,
                         ["batchCount"] = "",
-                        ["batch_num"] = batchNum,
+                        ["batchNum"] = batchNum,
                         ["externalSystemCode"] = externalSystemCode,
                         ["interfaceCode"] = interfaceCode
                     },
                     ["body"] = bodyArr
                 };
                 requestBodyJson = payload.ToString(Formatting.None);
+                systemLog.SaveLog(SystemLog.SystemLogType.接口推送,
+                    "PushDeliveryPlanToSRM 步骤：组报文成功，plan=" + bodyArr.Count
+                    + " / detail=" + dt.Rows.Count + "，batchNum=" + batchNum
+                    + "，请求：" + requestBodyJson,
+                    null, null);
 
                 if (dryRun)
                 {
                     result = true;
-                    msg = $"dryRun 成功，已组报文 {dt.Rows.Count} 行，未调用 SRM";
+                    msg = $"dryRun 成功，已组报文 plan={bodyArr.Count} / detail={dt.Rows.Count}，未调用 SRM";
+                    systemLog.SaveLog(SystemLog.SystemLogType.接口推送,
+                        "PushDeliveryPlanToSRM 成功：" + msg + "，batchNum=" + batchNum + "，请求：" + requestBodyJson,
+                        null, null);
                     return JsonConvert.SerializeObject(new
                     {
                         result,
                         msg,
                         dryRun = true,
-                        saveDate = saveDate.ToString("yyyy-MM-dd"),
-                        count = dt.Rows.Count,
+                        count = bodyArr.Count,
+                        detailCount = dt.Rows.Count,
                         batchNum,
                         tokenUrl = $"{baseUrl}/oauth/oauth/token",
                         pushUrl = $"{baseUrl}{apiPath}",
@@ -30440,6 +30503,11 @@ ORDER BY esItemCode, needByDate",
                 }).GetAwaiter().GetResult();
 
                 srmResponse = httpResult;
+                systemLog.SaveLog(SystemLog.SystemLogType.接口推送,
+                    "PushDeliveryPlanToSRM 步骤：取 Token 并调用 SRM 完成，batchNum=" + batchNum
+                    + "，Token响应：" + tokenResponse + "，SRM响应：" + srmResponse,
+                    null, null);
+
                 bool bizOk = false;
                 try
                 {
@@ -30457,7 +30525,7 @@ ORDER BY esItemCode, needByDate",
                 }
 
                 result = true;
-                msg = $"推送成功，共 {dt.Rows.Count} 行，batch_num={batchNum}";
+                msg = $"推送成功，plan={bodyArr.Count} / detail={dt.Rows.Count}，batchNum={batchNum}";
                 detailMsg = msg;
                 systemLog.SaveLog(SystemLog.SystemLogType.接口推送,
                     "PushDeliveryPlanToSRM 成功：" + detailMsg + "，请求：" + requestBodyJson + "，响应：" + srmResponse,
@@ -30468,8 +30536,14 @@ ORDER BY esItemCode, needByDate",
                 result = false;
                 msg = "推送交货计划到 SRM 失败：" + ex.Message;
                 detailMsg = ex.ToString();
+                // Token 失败 / HTTP 失败 / SRM 业务失败 / 非 JSON 等均在此落库
                 systemLog.SaveLog(SystemLog.SystemLogType.接口推送失败,
-                    "PushDeliveryPlanToSRM 失败：" + detailMsg + "，请求：" + requestBodyJson + "，Token响应：" + tokenResponse + "，SRM响应：" + srmResponse,
+                    "PushDeliveryPlanToSRM 失败：" + msg
+                    + "，详情：" + detailMsg
+                    + "，batchNum=" + batchNum
+                    + "，请求：" + requestBodyJson
+                    + "，Token响应：" + tokenResponse
+                    + "，SRM响应：" + srmResponse,
                     null, null);
             }
 

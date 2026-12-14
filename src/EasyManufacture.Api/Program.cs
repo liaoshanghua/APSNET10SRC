@@ -38,7 +38,17 @@ try
         options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore;
     });
 
-    builder.WebHost.ConfigureKestrel(options => options.AllowSynchronousIO = true);
+    // App:MaxUploadMB：单次请求/上传文件上限（MB），默认 500；Kestrel 默认仅约 28.6MB
+    var maxUploadBytes = (long)Math.Max(1, builder.Configuration.GetValue<int?>("App:MaxUploadMB") ?? 500) * 1024 * 1024;
+    builder.WebHost.ConfigureKestrel(options =>
+    {
+        options.AllowSynchronousIO = true;
+        options.Limits.MaxRequestBodySize = maxUploadBytes;
+    });
+    builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
+    {
+        options.MultipartBodyLengthLimit = maxUploadBytes;
+    });
     builder.Services.AddApsResponseCompression(builder.Configuration);
     builder.Services.AddApsWwwrootPrecompress(builder.Configuration);
 
