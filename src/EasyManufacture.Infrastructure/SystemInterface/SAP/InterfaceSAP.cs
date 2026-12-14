@@ -2765,6 +2765,7 @@ INSERT INTO [dbo].[APS_InterfaceSAPOutputDetail]
                                             }
                                             catch (Exception ex)
                                             {
+                                                thisRuningThread.RuningCount = -100;
                                                 isRead = false;
                                                 systemLog.SaveLog(SystemLog.SystemLogType.获取ERP数据错误, "WebAPIInvoke1" + InterfaceDescription + ex.Message, null, null);
                                             }

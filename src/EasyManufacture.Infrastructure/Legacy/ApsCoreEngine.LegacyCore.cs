@@ -73,7 +73,8 @@ namespace EasyManufacture.Infrastructure.Legacy
         /// <summary>
         /// 缓存列配置
         /// </summary>
-         public static  Dictionary<string, CatchElemet> APSCatchElemet = new Dictionary<string, CatchElemet>();
+         /// <summary>仅缓存当前请求（ApsCoreEngine 为 Scoped）；勿再用 static，否则库变更后下拉仍是旧数据。</summary>
+         Dictionary<string, CatchElemet> APSCatchElemet = new Dictionary<string, CatchElemet>();
         List<int> lstDayList = new List<int>() {5585,6734, 7946, 7945, 7955, 7954, 7957, 7956, 9016//, 9019//**********20240113为百威屏蔽
                             , 9020, 9025,10115,8981,28673,28707
                             // 滚动计划工艺视图（注塑/喷涂/SMT/DIP/组装/包装/前后工序/五金）
@@ -7376,8 +7377,10 @@ SELECT  ''[Code]
         }
 
     
-       static Dictionary<string, DataTable>    lstDataSource = new Dictionary<string, DataTable>();
-          Dictionary<string, DataTable> lstDataSourceData = new Dictionary<string, DataTable>();
+       /// <summary>当前请求内缓存 Dev_DataSource 定义；非 static，请求结束即丢。</summary>
+       Dictionary<string, DataTable> lstDataSource = new Dictionary<string, DataTable>();
+       /// <summary>当前请求内缓存数据源 USQL 实际数据；非 static，请求结束即丢。</summary>
+       Dictionary<string, DataTable> lstDataSourceData = new Dictionary<string, DataTable>();
         /// <summary>
         /// 生成行的下拉数据
         /// </summary>
@@ -7442,6 +7445,7 @@ SELECT  ''[Code]
                             if (lstDataSourceData.ContainsKey(n.DataSourceID) == false)
                             {
                                 dtUSQL = SqlHelper.ExecuteDataTable(USQL);
+                                lstDataSourceData.Add(n.DataSourceID, dtUSQL);
                             }
                             else
                             {

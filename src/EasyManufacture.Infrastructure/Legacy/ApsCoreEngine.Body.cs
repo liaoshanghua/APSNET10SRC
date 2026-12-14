@@ -46,7 +46,8 @@ public partial class ApsCoreEngine
         /// <summary>
         /// 缓存列配置
         /// </summary>
-         public static  Dictionary<string, CatchElemet> APSCatchElemet = new Dictionary<string, CatchElemet>();
+         /// <summary>仅缓存当前请求（ApsCoreEngine 为 Scoped）；勿再用 static，否则库变更后下拉仍是旧数据。</summary>
+         Dictionary<string, CatchElemet> APSCatchElemet = new Dictionary<string, CatchElemet>();
         public void GetConfigForObj(ref List<ElementTableOuput> elementTableOuputs, ref List<SearchForm> searchFormsAll,ref  List<List<SearchForm>> searchForms, ref List<List<ElementTableOuput>> datas, ref string msg, ref bool result, JObject jObject, ref List<ElementTableOuput> appColumns, List<string> SyncDatetime)
         {
 
@@ -2500,7 +2501,8 @@ where OrganizeID = " + dev_Account!.OrganizeID);
 
             return JsonConvert.SerializeObject(new { result, msg, forms = searchForms,formsAll= searchFormQuerys, datas = datas, btns = new string[0], datas2 = lstAllColumnCommon,SyncDatetime });
         }
-       static Dictionary<string, DataTable>    lstDataSource = new Dictionary<string, DataTable>();
+       /// <summary>当前请求内缓存 Dev_DataSource；非 static，请求结束即丢。</summary>
+       Dictionary<string, DataTable> lstDataSource = new Dictionary<string, DataTable>();
         public bool isAllOK = true;
         public string allMsg = "";
         protected JArray jArray = null;
